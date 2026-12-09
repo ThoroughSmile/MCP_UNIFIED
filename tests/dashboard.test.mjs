@@ -27,6 +27,7 @@ test('memory dashboard serves its UI and supports protected profile/memory opera
     env: {
       ...process.env,
       UNIFIED_MCP_DATA_DIR: dataDir,
+      MEMORY_HOME: path.join(dataDir, 'memory'),
       MEMORY_DASHBOARD_PORT: String(port),
       MEMORY_DASHBOARD_NO_OPEN: '1',
     },

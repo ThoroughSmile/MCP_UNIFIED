@@ -6,6 +6,7 @@ import path from 'node:path';
 
 const dataDir = await mkdtemp(path.join(os.tmpdir(), 'unified-memory-test-'));
 process.env.UNIFIED_MCP_DATA_DIR = dataDir;
+process.env.MEMORY_HOME = path.join(dataDir, 'memory');
 const store = await import('../memory-store.mjs');
 
 test('initializes separate blank memory profiles', () => {
