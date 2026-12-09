@@ -1,1 +1,28 @@
-TEMP GITIGNORE
+# Runtime data: memory databases, active-profile settings, workspace settings,
+# migration markers, and other machine-specific state.
+/data/*
+!/data/.gitkeep
+
+# Installed dependencies and generated files.
+/node_modules/
+.npm/
+*.log
+npm-debug.log*
+
+# Local secrets and environment files.
+.env
+.env.*
+!.env.example
+
+# SQLite data and journals in case a database is stored outside /data.
+*.sqlite
+*.sqlite3
+*.db
+*.sqlite-wal
+*.sqlite-shm
+
+# Editor / OS noise.
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
