@@ -1,24 +1,16 @@
 import { DatabaseSync } from 'node:sqlite';
 import {
-  copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync,
-  renameSync, rmSync, statSync, writeFileSync,
+  existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync,
+  statSync, writeFileSync,
 } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const MODULE_DIR = path.dirname(fileURLToPath(import.meta.url));
-export const MEMORY_HOME = path.resolve(process.env.MEMORY_HOME || MODULE_DIR);
+const DATA_DIR = path.resolve(process.env.UNIFIED_MCP_DATA_DIR || path.join(MODULE_DIR, 'data'));
+export const MEMORY_HOME = path.resolve(process.env.MEMORY_HOME || path.join(DATA_DIR, 'memory'));
 export const MEMORY_FILES_DIR = path.join(MEMORY_HOME, 'MemoryFiles');
 export const SETTINGS_PATH = path.join(MEMORY_HOME, 'memory-settings.json');
-export const MIGRATION_STATUS_PATH = path.join(MEMORY_HOME, 'migration-status.json');
-export const LEGACY_MEMORY_HOME = path.resolve(
-  process.env.LEGACY_MEMORY_HOME || path.join(MEMORY_HOME, '..', 'MemoryMCP'),
-);
-export const LEGACY_MEMORY_FILES_DIR = path.join(LEGACY_MEMORY_HOME, 'MemoryFiles');
-export const LEGACY_SETTINGS_PATH = path.join(LEGACY_MEMORY_HOME, 'memory-settings.json');
-export const LEGACY_DB_PATH = path.resolve(
-  process.env.LEGACY_MEMORY_DB_PATH || path.join(MEMORY_HOME, '..', 'project-memory.sqlite'),
-);
 
 export const DEFAULT_MEMORY_FILES = [
   { label: 'Qwen 0.8B Personal', fileName: 'Qwen 0.8B Personal.sqlite' },
@@ -28,6 +20,7 @@ export const DEFAULT_MEMORY_FILES = [
 
 const VALID_CATEGORIES = new Set(['general', 'project', 'progress']);
 const now = () => new Date().toISOString();
+let fts5Available = true;
 
 export function cleanText(value, label, maxLength) {
   const text = String(value ?? '').trim();
@@ -47,11 +40,8 @@ export function validateMemoryFileName(fileName) {
 
 export function sanitizeFileLabel(label) {
   const clean = cleanText(label, 'Memory file name', 70)
-    .replace(/\.sqlite$/i, '')
-    .replace(/[\\/:*?"<>|]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .replace(/[. ]+$/g, '')
-    .trim();
+    .replace(/\.sqlite$/i, '').replace(/[\\/:*?"<>|]/g, ' ')
+    .replace(/\s+/g, ' ').replace(/[. ]+$/g, '').trim();
   if (!clean) throw new Error('Enter a valid memory file name.');
   return `${clean}.sqlite`;
 }
@@ -68,37 +58,62 @@ export function resolveMemoryFile(fileName) {
 }
 
 export function readSettings() {
+  mkdirSync(MEMORY_HOME, { recursive: true });
   if (!existsSync(SETTINGS_PATH)) {
-    const initial = { schemaVersion: 2, activeMemoryFile: DEFAULT_MEMORY_FILES[1].fileName };
+    const initial = { schemaVersion: 3, activeMemoryFile: DEFAULT_MEMORY_FILES[1].fileName };
     writeSettings(initial);
     return initial;
   }
   let settings;
   try { settings = JSON.parse(readFileSync(SETTINGS_PATH, 'utf8')); }
-  catch (error) { throw new Error(`Cannot read ${SETTINGS_PATH}: ${error.message}`); }
-  return { schemaVersion: 2, activeMemoryFile: validateMemoryFileName(settings.activeMemoryFile) };
+  catch (error) { throw new Error(`Cannot read memory settings: ${error.message}`); }
+  return { schemaVersion: 3, activeMemoryFile: validateMemoryFileName(settings.activeMemoryFile) };
 }
 
 export function writeSettings(settings) {
   const activeMemoryFile = validateMemoryFileName(settings.activeMemoryFile);
   mkdirSync(MEMORY_HOME, { recursive: true });
-  const payload = `${JSON.stringify({ schemaVersion: 2, activeMemoryFile }, null, 2)}\n`;
+  const payload = `${JSON.stringify({ schemaVersion: 3, activeMemoryFile }, null, 2)}\n`;
   const temp = `${SETTINGS_PATH}.${process.pid}.tmp`;
   writeFileSync(temp, payload, 'utf8');
-  try {
-    renameSync(temp, SETTINGS_PATH);
-  } catch {
-    // Windows may not replace an existing destination with renameSync.
+  try { renameSync(temp, SETTINGS_PATH); }
+  catch {
     writeFileSync(SETTINGS_PATH, payload, 'utf8');
     rmSync(temp, { force: true });
   }
-  return { schemaVersion: 2, activeMemoryFile };
+  return { schemaVersion: 3, activeMemoryFile };
+}
+
+function ensureFts(db) {
+  const exists = Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='memory_fts'").get());
+  db.exec(`
+    CREATE VIRTUAL TABLE IF NOT EXISTS memory_fts USING fts5(
+      category, scope, title, content,
+      content='memories', content_rowid='id',
+      tokenize='unicode61 remove_diacritics 2'
+    );
+    CREATE TRIGGER IF NOT EXISTS memories_ai AFTER INSERT ON memories BEGIN
+      INSERT INTO memory_fts(rowid, category, scope, title, content)
+      VALUES (new.id, new.category, new.scope, new.title, new.content);
+    END;
+    CREATE TRIGGER IF NOT EXISTS memories_ad AFTER DELETE ON memories BEGIN
+      INSERT INTO memory_fts(memory_fts, rowid, category, scope, title, content)
+      VALUES ('delete', old.id, old.category, old.scope, old.title, old.content);
+    END;
+    CREATE TRIGGER IF NOT EXISTS memories_au AFTER UPDATE ON memories BEGIN
+      INSERT INTO memory_fts(memory_fts, rowid, category, scope, title, content)
+      VALUES ('delete', old.id, old.category, old.scope, old.title, old.content);
+      INSERT INTO memory_fts(rowid, category, scope, title, content)
+      VALUES (new.id, new.category, new.scope, new.title, new.content);
+    END;
+  `);
+  if (!exists) db.exec("INSERT INTO memory_fts(memory_fts) VALUES ('rebuild');");
 }
 
 export function openMemoryDatabase(filePath) {
   mkdirSync(path.dirname(filePath), { recursive: true });
   const db = new DatabaseSync(filePath);
-  db.exec('PRAGMA journal_mode=DELETE; PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON;');
+  db.exec('PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON; PRAGMA synchronous=NORMAL; PRAGMA journal_mode=WAL; PRAGMA temp_store=MEMORY;');
   db.exec(`
     CREATE TABLE IF NOT EXISTS memories (
       id INTEGER PRIMARY KEY,
@@ -113,116 +128,22 @@ export function openMemoryDatabase(filePath) {
     CREATE INDEX IF NOT EXISTS idx_memories_updated ON memories(updated_at DESC);
     CREATE INDEX IF NOT EXISTS idx_memories_category ON memories(category, updated_at DESC);
   `);
-  return db;
-}
-
-function tableExists(db, name) {
-  return Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(name));
-}
-function columnsOf(db, table) {
-  return db.prepare(`PRAGMA table_info(${table})`).all().map((row) => row.name);
-}
-
-function extractLegacyRows(sourcePath, preferSpace = 'qwen-4b-personal') {
-  const source = new DatabaseSync(sourcePath, { readOnly: true });
   try {
-    if (!tableExists(source, 'memories')) return [];
-    const cols = columnsOf(source, 'memories');
-    if (['category', 'scope', 'title', 'content', 'created_at', 'updated_at'].every((c) => cols.includes(c))) {
-      let sql = 'SELECT category, scope, title, content, created_at, updated_at FROM memories';
-      if (cols.includes('space_id') && tableExists(source, 'memory_spaces')) sql += ' WHERE space_id = ?';
-      return cols.includes('space_id') && tableExists(source, 'memory_spaces')
-        ? source.prepare(sql).all(preferSpace)
-        : source.prepare(sql).all();
-    }
-    if (['project', 'memory_key', 'content', 'updated_at'].every((c) => cols.includes(c))) {
-      return source.prepare('SELECT project, memory_key, content, updated_at FROM memories').all().map((r) => ({
-        category: 'project', scope: r.project ?? '', title: r.memory_key,
-        content: r.content, created_at: r.updated_at, updated_at: r.updated_at,
-      }));
-    }
-    return [];
-  } finally { source.close(); }
-}
-
-function importRows(targetPath, rows) {
-  const db = openMemoryDatabase(targetPath);
-  let imported = 0;
-  let skipped = 0;
-  const insert = db.prepare(`INSERT INTO memories (category, scope, title, content, created_at, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(category, scope, title) DO NOTHING`);
-  db.exec('BEGIN IMMEDIATE;');
-  try {
-    for (const row of rows) {
-      const title = String(row.title ?? '').trim();
-      const content = String(row.content ?? '').trim();
-      if (!title || !content) { skipped++; continue; }
-      const category = VALID_CATEGORIES.has(row.category) ? row.category : 'general';
-      const result = insert.run(
-        category, String(row.scope ?? '').slice(0, 120), title.slice(0, 120), content.slice(0, 6000),
-        String(row.created_at || now()), String(row.updated_at || now()),
-      );
-      if (Number(result.changes) === 1) imported++; else skipped++;
-    }
-    db.exec('COMMIT;');
+    ensureFts(db);
+    fts5Available = true;
   } catch (error) {
-    db.exec('ROLLBACK;');
-    throw error;
-  } finally { db.close(); }
-  return { imported, skipped, total: rows.length };
-}
-
-function readLegacyActiveFile() {
-  if (!existsSync(LEGACY_SETTINGS_PATH)) return null;
-  try {
-    const value = JSON.parse(readFileSync(LEGACY_SETTINGS_PATH, 'utf8')).activeMemoryFile;
-    return validateMemoryFileName(value);
-  } catch { return null; }
-}
-
-function migrateOldFiles() {
-  const details = [];
-  if (existsSync(LEGACY_MEMORY_FILES_DIR)) {
-    for (const entry of readdirSync(LEGACY_MEMORY_FILES_DIR, { withFileTypes: true })) {
-      if (!entry.isFile() || !entry.name.toLowerCase().endsWith('.sqlite')) continue;
-      let fileName;
-      try { fileName = validateMemoryFileName(entry.name); } catch { continue; }
-      const targetPath = resolveMemoryFile(fileName);
-      if (existsSync(targetPath)) continue;
-      const sourcePath = path.join(LEGACY_MEMORY_FILES_DIR, entry.name);
-      const rows = extractLegacyRows(sourcePath, 'qwen-4b-personal');
-      const result = importRows(targetPath, rows);
-      details.push({ fileName, sourcePath, ...result });
+    fts5Available = false;
+    if (!String(error.message).toLowerCase().includes('fts5')) {
+      db.close();
+      throw error;
     }
   }
-
-  const qwen4b = DEFAULT_MEMORY_FILES[1].fileName;
-  const qwen4bPath = resolveMemoryFile(qwen4b);
-  // Import the standalone legacy database as an additional source. Existing
-  // matching records are skipped by the unique key; unrelated entries merge.
-  if (existsSync(LEGACY_DB_PATH)) {
-    const rows = extractLegacyRows(LEGACY_DB_PATH, 'qwen-4b-personal');
-    const result = importRows(qwen4bPath, rows);
-    details.push({ fileName: qwen4b, sourcePath: LEGACY_DB_PATH, ...result });
-  }
-  return details;
+  return db;
 }
 
 export function initializeMemoryHome() {
   mkdirSync(MEMORY_HOME, { recursive: true });
   mkdirSync(MEMORY_FILES_DIR, { recursive: true });
-  let migration = null;
-  const isFirstRun = !existsSync(MIGRATION_STATUS_PATH);
-  if (isFirstRun) {
-    migration = migrateOldFiles();
-    const legacyActive = readLegacyActiveFile();
-    const legacyActiveExists = legacyActive && existsSync(resolveMemoryFile(legacyActive));
-    if (!existsSync(SETTINGS_PATH) && legacyActiveExists) writeSettings({ activeMemoryFile: legacyActive });
-    writeFileSync(MIGRATION_STATUS_PATH, `${JSON.stringify({
-      completedAt: now(), sourceProfiles: LEGACY_MEMORY_FILES_DIR,
-      legacyDatabase: LEGACY_DB_PATH, imports: migration,
-    }, null, 2)}\n`, 'utf8');
-  }
   const created = [];
   for (const item of DEFAULT_MEMORY_FILES) {
     const filePath = resolveMemoryFile(item.fileName);
@@ -231,17 +152,16 @@ export function initializeMemoryHome() {
     db.close();
     if (!existed) created.push(item.fileName);
   }
-  let settings = readSettings();
+  const settings = readSettings();
   if (!existsSync(resolveMemoryFile(settings.activeMemoryFile))) {
-    settings = writeSettings({ activeMemoryFile: DEFAULT_MEMORY_FILES[1].fileName });
+    writeSettings({ activeMemoryFile: DEFAULT_MEMORY_FILES[1].fileName });
   }
   return {
     memoryHome: MEMORY_HOME,
     memoryFilesDir: MEMORY_FILES_DIR,
     created,
-    activeMemoryFile: settings.activeMemoryFile,
-    migration,
-    migrationStatusPath: MIGRATION_STATUS_PATH,
+    activeMemoryFile: readSettings().activeMemoryFile,
+    searchMode: fts5Available ? 'full-text index' : 'compatibility search',
   };
 }
 
@@ -258,11 +178,16 @@ export function listMemoryFiles() {
     .filter((entry) => entry.isFile() && entry.name.toLowerCase().endsWith('.sqlite'))
     .map((entry) => {
       const fullPath = path.join(MEMORY_FILES_DIR, entry.name);
-      const stat = statSync(fullPath);
+      const fileStat = statSync(fullPath);
       const db = openMemoryDatabase(fullPath);
-      const memoryCount = Number(db.prepare('SELECT COUNT(*) AS n FROM memories').get().n);
-      db.close();
-      return { fileName: entry.name, label: entry.name.replace(/\.sqlite$/i, ''), fullPath, isActive: entry.name === activeMemoryFile, memoryCount, sizeBytes: stat.size, modifiedAt: stat.mtime.toISOString() };
+      let memoryCount;
+      try { memoryCount = Number(db.prepare('SELECT COUNT(*) AS n FROM memories').get().n); }
+      finally { db.close(); }
+      return {
+        fileName: entry.name, label: entry.name.replace(/\.sqlite$/i, ''), fullPath,
+        isActive: entry.name === activeMemoryFile, memoryCount,
+        sizeBytes: fileStat.size, modifiedAt: fileStat.mtime.toISOString(),
+      };
     })
     .sort((a, b) => a.label.localeCompare(b.label));
 }
@@ -271,7 +196,8 @@ export function createMemoryFile(label) {
   const fileName = sanitizeFileLabel(label);
   const targetPath = resolveMemoryFile(fileName);
   if (existsSync(targetPath)) throw new Error(`A memory file named "${fileName}" already exists.`);
-  const db = openMemoryDatabase(targetPath); db.close();
+  const db = openMemoryDatabase(targetPath);
+  db.close();
   return { fileName, fullPath: targetPath };
 }
 
@@ -345,7 +271,7 @@ export function copyMemories(sourceFileName, targetFileName, ids) {
     try {
       for (const memory of selected) {
         const result = insert.run(memory.category, memory.scope, memory.title, memory.content, memory.created_at, now());
-        if (Number(result.changes) === 1) copied++; else skipped++;
+        if (Number(result.changes) === 1) copied += 1; else skipped += 1;
       }
       targetDb.exec('COMMIT;');
     } catch (error) { targetDb.exec('ROLLBACK;'); throw error; }
@@ -353,29 +279,58 @@ export function copyMemories(sourceFileName, targetFileName, ids) {
   return { copied, skipped, total: selected.length };
 }
 
+function makeFtsQuery(query) {
+  const terms = [...new Set(String(query ?? '').toLocaleLowerCase().split(/[^\p{L}\p{N}_-]+/u).filter((term) => term.length > 1))];
+  return terms.map((term) => `"${term.replaceAll('"', '""')}"*`).join(' OR ');
+}
+
+function fallbackSearch(db, query, category, limit) {
+  let rows = db.prepare('SELECT id, category, scope, title, content, updated_at FROM memories').all();
+  if (category) rows = rows.filter((row) => row.category === category);
+  if (query?.trim()) {
+    const terms = [...new Set(query.toLocaleLowerCase().split(/[^\p{L}\p{N}_-]+/u).filter((term) => term.length > 1))];
+    rows = rows.map((row) => {
+      let score = 0;
+      for (const term of terms) {
+        if (row.title.toLocaleLowerCase().includes(term)) score += 8;
+        if (row.scope.toLocaleLowerCase().includes(term)) score += 5;
+        if (row.content.toLocaleLowerCase().includes(term)) score += 1;
+      }
+      return { row, score };
+    }).filter((item) => item.score > 0)
+      .sort((a, b) => b.score - a.score || b.row.updated_at.localeCompare(a.row.updated_at))
+      .map((item) => item.row);
+  } else {
+    const order = { general: 0, project: 1, progress: 2 };
+    rows.sort((a, b) => order[a.category] - order[b.category] || b.updated_at.localeCompare(a.updated_at));
+  }
+  return rows.slice(0, limit);
+}
+
 export function listMemoriesForModel(query, category, limit = 8) {
   const active = getActiveMemory();
   const db = openMemoryDatabase(active.filePath);
   try {
-    let rows = db.prepare('SELECT id, category, scope, title, content, updated_at FROM memories').all();
-    if (category) rows = rows.filter((row) => row.category === category);
-    if (query?.trim()) {
-      const terms = [...new Set(query.toLowerCase().split(/[^a-z0-9_-]+/).filter((term) => term.length > 1))];
-      rows = rows.map((row) => {
-        const searchable = `${row.category} ${row.scope} ${row.title} ${row.content}`.toLowerCase();
-        let score = 0;
-        for (const term of terms) {
-          if (row.title.toLowerCase().includes(term)) score += 8;
-          if (row.scope.toLowerCase().includes(term)) score += 5;
-          if (row.content.toLowerCase().includes(term)) score += 1;
-        }
-        return { row, score };
-      }).filter((x) => x.score > 0).sort((a, b) => b.score - a.score || b.row.updated_at.localeCompare(a.row.updated_at)).map((x) => x.row);
+    const match = makeFtsQuery(query);
+    let memories;
+    if (match && fts5Available) {
+      const categorySql = category ? ' AND m.category = ?' : '';
+      const params = category ? [match, category, limit] : [match, limit];
+      memories = db.prepare(`SELECT m.id, m.category, m.scope, m.title, m.content, m.updated_at
+        FROM memory_fts JOIN memories AS m ON m.id = memory_fts.rowid
+        WHERE memory_fts MATCH ?${categorySql}
+        ORDER BY bm25(memory_fts, 0.5, 5.0, 8.0, 1.0), m.updated_at DESC
+        LIMIT ?`).all(...params);
+    } else if (query?.trim()) {
+      memories = fallbackSearch(db, query, category, limit);
     } else {
-      const order = { general: 0, project: 1, progress: 2 };
-      rows.sort((a, b) => order[a.category] - order[b.category] || b.updated_at.localeCompare(a.updated_at));
+      const categorySql = category ? 'WHERE category = ?' : '';
+      const order = `ORDER BY CASE category WHEN 'general' THEN 0 WHEN 'project' THEN 1 ELSE 2 END, updated_at DESC`;
+      memories = category
+        ? db.prepare(`SELECT id, category, scope, title, content, updated_at FROM memories ${categorySql} ${order} LIMIT ?`).all(category, limit)
+        : db.prepare(`SELECT id, category, scope, title, content, updated_at FROM memories ${order} LIMIT ?`).all(limit);
     }
-    return { active, memories: rows.slice(0, limit) };
+    return { active, memories };
   } finally { db.close(); }
 }
 
