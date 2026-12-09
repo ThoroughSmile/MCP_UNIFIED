@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="memory-token" content="__MEMORY_TOKEN__">
+  <meta name="color-scheme" content="dark">
+  <title>Memory Manager · Local MCP</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-mark">M</div>
+        <div><div class="brand-name">Memory Manager</div><div class="brand-subtitle">LOCAL MCP WORKSPACE</div></div>
+      </div>
+      <div class="side-section-label">MEMORY FILES</div>
+      <div id="profile-list" class="profile-list" aria-label="Memory files"></div>
+      <button id="new-file-button" class="new-file-button" type="button"><span>＋</span> New memory file</button>
+      <div class="sidebar-spacer"></div>
+      <div class="sidebar-footer">
+        <div class="local-indicator"><span></span> Local only</div>
+        <div class="sidebar-path" id="memory-home-path">Loading memory location…</div>
+      </div>
+    </aside>
+
+    <main class="main-area">
+      <header class="topbar">
+        <div class="breadcrumbs"><span>Workspace</span><span class="crumb-divider">/</span><strong>Memory files</strong></div>
+        <div class="topbar-right"><span class="local-chip"><span></span> Running on this PC</span></div>
+      </header>
+
+      <section class="page-heading">
+        <div>
+          <div class="eyebrow">MEMORY STORAGE</div>
+          <h1 id="selected-file-title">Loading…</h1>
+          <p id="selected-file-path" class="file-path"></p>
+        </div>
+        <button id="new-memory-button" class="button button-primary" type="button"><span>＋</span> New memory</button>
+      </section>
+
+      <section class="active-banner" id="active-banner">
+        <div class="active-icon">◎</div>
+        <div class="active-copy"><div class="active-label">ACTIVE MEMORY FOR THE MODEL</div><div id="active-file-name" class="active-name">Loading…</div></div>
+        <div class="active-actions"><span id="active-status" class="active-status">Selected</span><button id="use-file-button" class="button button-outline" type="button">Use this file for model</button></div>
+      </section>
+
+      <section class="content-grid">
+        <div class="list-panel panel">
+          <div class="panel-heading">
+            <div><h2>Saved memories</h2><div id="memory-count" class="panel-subtitle">Loading entries…</div></div>
+            <button id="refresh-button" class="icon-button" type="button" title="Refresh list" aria-label="Refresh list">↻</button>
+          </div>
+          <div class="list-tools">
+            <label class="search-box"><span>⌕</span><input id="search-input" type="search" placeholder="Search memories…" autocomplete="off"></label>
+            <select id="category-filter" class="category-filter" aria-label="Filter category">
+              <option value="all">All types</option><option value="general">General</option><option value="project">Project</option><option value="progress">Progress</option>
+            </select>
+          </div>
+          <div class="selection-toolbar">
+            <label class="select-all"><input id="select-all" type="checkbox"><span>Select all</span></label>
+            <div class="selection-actions"><span id="selected-count">0 selected</span><button id="copy-button" class="text-button" type="button" disabled>Copy</button></div>
+          </div>
+          <div id="memory-list" class="memory-list" aria-live="polite"><div class="empty-state">Loading memories…</div></div>
+          <div class="paste-bar" id="paste-bar" hidden>
+            <div><div class="paste-title" id="clipboard-title">Clipboard is empty</div><div class="paste-subtitle" id="clipboard-subtitle"></div></div>
+            <button id="paste-button" class="button button-primary button-small" type="button">Paste here</button>
+          </div>
+        </div>
+
+        <section class="editor-panel panel">
+          <div class="panel-heading editor-heading"><div><h2 id="editor-heading">Memory details</h2><div id="editor-subtitle" class="panel-subtitle">Select an entry to view or edit it</div></div><span id="edit-state" class="edit-state">VIEW</span></div>
+          <form id="memory-form" class="memory-form">
+            <input id="memory-id" type="hidden">
+            <div class="form-row"><label for="memory-title">Title</label><input id="memory-title" type="text" maxlength="120" placeholder="e.g. AdventureBot architecture" required></div>
+            <div class="form-two-col">
+              <div class="form-row"><label for="memory-category">Category</label><select id="memory-category"><option value="general">General</option><option value="project">Project</option><option value="progress">Progress</option></select></div>
+              <div class="form-row"><label for="memory-scope">Scope <span>(optional)</span></label><input id="memory-scope" type="text" maxlength="120" placeholder="e.g. AdventureBot"></div>
+            </div>
+            <div class="form-row content-row"><div class="label-line"><label for="memory-content">Content</label><span id="content-length">0 / 6,000</span></div><textarea id="memory-content" maxlength="6000" placeholder="Write the information this memory should preserve…" required></textarea></div>
+            <div class="editor-footer"><div class="editor-left-actions"><button id="delete-button" class="button button-danger-ghost" type="button" disabled>Delete</button><button id="clear-editor-button" class="button button-quiet" type="button">Clear</button></div><button id="save-button" class="button button-primary" type="submit">Save memory</button></div>
+          </form>
+          <div class="editor-note"><span>ⓘ</span> Memory files are separate. Copy moves a duplicate into another file; the original stays where it is.</div>
+        </section>
+      </section>
+      <div id="toast" class="toast" role="status" aria-live="polite"></div>
+    </main>
+  </div>
+
+  <dialog id="new-file-dialog" class="dialog-card">
+    <form method="dialog" id="new-file-form">
+      <div class="dialog-kicker">NEW MEMORY FILE</div><h2>Create a memory file</h2><p>Give this memory space a name. It will be stored separately from your other profiles.</p>
+      <label for="new-file-name">Name</label><input id="new-file-name" type="text" maxlength="70" placeholder="e.g. Qwen 0.8B Personal" required>
+      <div class="dialog-actions"><button id="cancel-new-file" class="button button-quiet" value="cancel">Cancel</button><button id="create-file-confirm" class="button button-primary" value="default">Create file</button></div>
+    </form>
+  </dialog>
+</body>
+</html>

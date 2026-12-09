@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 2,
+  "accessMode": "restricted",
+  "allowedRoot": "C:\\Path\\To\\Your\\Workspace",
+  "permissionMode": "safe",
+  "maxReadLines": 500,
+  "maxReadChars": 32000
+}
