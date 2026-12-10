@@ -12,7 +12,7 @@ const store = await import('../memory-store.mjs');
 test('initializes separate blank memory profiles', () => {
   const state = store.initializeMemoryHome();
   assert.equal(state.created.length, 3);
-  assert.equal(state.activeMemoryFile, 'Qwen 4B Personal.sqlite');
+  assert.equal(state.activeMemoryFile, 'Personal.sqlite');
   assert.equal(store.listMemoryFiles().length, 3);
 });
 
@@ -36,7 +36,7 @@ test('FTS recall finds relevant memories and respects category and limit', () =>
 
 test('memory copy preserves entries and skips duplicates', () => {
   const source = store.getActiveMemory().fileName;
-  const destination = 'Qwen 0.8B Personal.sqlite';
+  const destination = 'Projects.sqlite';
   const row = store.listMemories(source).find((item) => item.title === 'Rebirth formula');
   const first = store.copyMemories(source, destination, [row.id]);
   const second = store.copyMemories(source, destination, [row.id]);
@@ -45,10 +45,10 @@ test('memory copy preserves entries and skips duplicates', () => {
 });
 
 test('active profile can be switched and the model-facing save follows it', () => {
-  store.setActiveMemoryFile('Qwen 0.8B Personal.sqlite');
+  store.setActiveMemoryFile('Projects.sqlite');
   const saved = store.saveMemoryForModel({ category: 'progress', scope: 'Test', title: 'Active profile', content: 'This is saved to the selected profile.' });
-  assert.equal(saved.fileName, 'Qwen 0.8B Personal.sqlite');
-  assert.equal(store.getActiveMemory().fileName, 'Qwen 0.8B Personal.sqlite');
+  assert.equal(saved.fileName, 'Projects.sqlite');
+  assert.equal(store.getActiveMemory().fileName, 'Projects.sqlite');
   assert.equal(store.listMemories(saved.fileName).length, 2);
 });
 
