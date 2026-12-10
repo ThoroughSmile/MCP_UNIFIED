@@ -18,19 +18,19 @@ async function makeTempFile(content) {
 
 test('normalizes workspace settings and supplies bounded read defaults', () => {
   const settings = normalizeWorkspaceSettings({ accessMode: 'restricted', allowedRoot: '.', permissionMode: 'safe' }, '/tmp');
-  assert.equal(settings.maxReadLines, 300);
-  assert.equal(settings.maxReadChars, 24_000);
+  assert.equal(settings.maxReadLines, 500);
+  assert.equal(settings.maxReadChars, 32_000);
   assert.throws(() => normalizeWorkspaceSettings({ accessMode: 'restricted', allowedRoot: '.', permissionMode: 'safe', maxReadLines: 10 }, '/tmp'));
   assert.throws(() => normalizeWorkspaceSettings({ accessMode: 'restricted', allowedRoot: '.', permissionMode: 'safe', maxReadChars: 2 }, '/tmp'));
 });
 
 test('line index reads requested UTF-8/CRLF ranges and reports real EOF', async () => {
   const filePath = await makeTempFile('alpha\r\nβeta\nline three\n');
-  const first = await readFileRange(filePath, 2, 3, { maxReadLines: 10, maxReadChars: 24_000 });
+  const first = await readFileRange(filePath, 2, 3, { maxReadLines: 10, maxReadChars: 32_000 });
   assert.deepEqual(first.selected, ['2: βeta', '3: line three']);
   assert.equal(first.totalLines, 3);
   assert.equal(first.moreLines, false);
-  const pastEnd = await readFileRange(filePath, 99, 120, { maxReadLines: 10, maxReadChars: 24_000 });
+  const pastEnd = await readFileRange(filePath, 99, 120, { maxReadLines: 10, maxReadChars: 32_000 });
   assert.deepEqual(pastEnd.selected, []);
   assert.equal(pastEnd.totalLines, 3);
 });
@@ -53,7 +53,7 @@ test('unchanged files reuse cached line indexes and changes rebuild them', async
 
 test('line and character limits are applied independently', async () => {
   const filePath = await makeTempFile('one\ntwo\nthree\nfour\n');
-  const limited = await readFileRange(filePath, 1, 4, { maxReadLines: 2, maxReadChars: 24_000 });
+  const limited = await readFileRange(filePath, 1, 4, { maxReadLines: 2, maxReadChars: 32_000 });
   assert.deepEqual(limited.selected, ['1: one', '2: two']);
   assert.equal(limited.capped, true);
   const hugeLine = await makeTempFile('x'.repeat(10_000) + '\nsecond\n');
