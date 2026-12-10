@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, readdir, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -9,11 +9,20 @@ process.env.UNIFIED_MCP_DATA_DIR = dataDir;
 process.env.MEMORY_HOME = path.join(dataDir, 'memory');
 const store = await import('../memory-store.mjs');
 
-test('initializes separate blank memory profiles', () => {
+test('migrates legacy profile files and preserves the active slot', async () => {
+  await mkdir(store.MEMORY_FILES_DIR, { recursive: true });
+  await writeFile(path.join(store.MEMORY_FILES_DIR, 'Personal.sqlite'), '');
+  await writeFile(path.join(store.MEMORY_FILES_DIR, 'Projects.sqlite'), '');
+  await writeFile(path.join(store.MEMORY_FILES_DIR, 'Reference.sqlite'), '');
+  await writeFile(store.SETTINGS_PATH, JSON.stringify({ schemaVersion: 3, activeMemoryFile: 'Projects.sqlite' }));
+
   const state = store.initializeMemoryHome();
-  assert.equal(state.created.length, 3);
-  assert.equal(state.activeMemoryFile, 'Personal.sqlite');
+  assert.equal(state.activeMemoryFile, 'Save File 2.sqlite');
   assert.equal(store.listMemoryFiles().length, 3);
+  assert.deepEqual((await readdir(store.MEMORY_FILES_DIR)).sort(), [
+    'Save File 1.sqlite', 'Save File 2.sqlite', 'Save File 3.sqlite',
+  ]);
+  store.setActiveMemoryFile('Save File 1.sqlite');
 });
 
 test('remember updates an existing identity instead of duplicating it', () => {
@@ -36,7 +45,7 @@ test('FTS recall finds relevant memories and respects category and limit', () =>
 
 test('memory copy preserves entries and skips duplicates', () => {
   const source = store.getActiveMemory().fileName;
-  const destination = 'Projects.sqlite';
+  const destination = 'Save File 2.sqlite';
   const row = store.listMemories(source).find((item) => item.title === 'Rebirth formula');
   const first = store.copyMemories(source, destination, [row.id]);
   const second = store.copyMemories(source, destination, [row.id]);
@@ -45,10 +54,10 @@ test('memory copy preserves entries and skips duplicates', () => {
 });
 
 test('active profile can be switched and the model-facing save follows it', () => {
-  store.setActiveMemoryFile('Projects.sqlite');
+  store.setActiveMemoryFile('Save File 2.sqlite');
   const saved = store.saveMemoryForModel({ category: 'progress', scope: 'Test', title: 'Active profile', content: 'This is saved to the selected profile.' });
-  assert.equal(saved.fileName, 'Projects.sqlite');
-  assert.equal(store.getActiveMemory().fileName, 'Projects.sqlite');
+  assert.equal(saved.fileName, 'Save File 2.sqlite');
+  assert.equal(store.getActiveMemory().fileName, 'Save File 2.sqlite');
   assert.equal(store.listMemories(saved.fileName).length, 2);
 });
 

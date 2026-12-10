@@ -13,10 +13,26 @@ export const MEMORY_FILES_DIR = path.join(MEMORY_HOME, 'MemoryFiles');
 export const SETTINGS_PATH = path.join(MEMORY_HOME, 'memory-settings.json');
 
 export const DEFAULT_MEMORY_FILES = [
-  { label: 'Personal', fileName: 'Personal.sqlite' },
-  { label: 'Projects', fileName: 'Projects.sqlite' },
-  { label: 'Reference', fileName: 'Reference.sqlite' },
+  { label: 'Save File 1', fileName: 'Save File 1.sqlite' },
+  { label: 'Save File 2', fileName: 'Save File 2.sqlite' },
+  { label: 'Save File 3', fileName: 'Save File 3.sqlite' },
 ];
+
+const LEGACY_MEMORY_FILES = [
+  ['Personal.sqlite', 'Save File 1.sqlite'],
+  ['Projects.sqlite', 'Save File 2.sqlite'],
+  ['Reference.sqlite', 'Save File 3.sqlite'],
+];
+
+function migrateLegacyMemoryFiles() {
+  for (const [legacyName, currentName] of LEGACY_MEMORY_FILES) {
+    const legacyPath = path.join(MEMORY_FILES_DIR, legacyName);
+    const currentPath = path.join(MEMORY_FILES_DIR, currentName);
+    if (existsSync(legacyPath) && !existsSync(currentPath)) {
+      renameSync(legacyPath, currentPath);
+    }
+  }
+}
 
 const VALID_CATEGORIES = new Set(['general', 'project', 'progress']);
 const now = () => new Date().toISOString();
@@ -67,7 +83,9 @@ export function readSettings() {
   let settings;
   try { settings = JSON.parse(readFileSync(SETTINGS_PATH, 'utf8')); }
   catch (error) { throw new Error(`Cannot read memory settings: ${error.message}`); }
-  return { schemaVersion: 3, activeMemoryFile: validateMemoryFileName(settings.activeMemoryFile) };
+  const legacyNames = new Map(LEGACY_MEMORY_FILES);
+  const activeMemoryFile = legacyNames.get(settings.activeMemoryFile) || settings.activeMemoryFile;
+  return { schemaVersion: 3, activeMemoryFile: validateMemoryFileName(activeMemoryFile) };
 }
 
 export function writeSettings(settings) {
@@ -144,6 +162,7 @@ export function openMemoryDatabase(filePath) {
 export function initializeMemoryHome() {
   mkdirSync(MEMORY_HOME, { recursive: true });
   mkdirSync(MEMORY_FILES_DIR, { recursive: true });
+  migrateLegacyMemoryFiles();
   const created = [];
   for (const item of DEFAULT_MEMORY_FILES) {
     const filePath = resolveMemoryFile(item.fileName);

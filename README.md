@@ -10,7 +10,7 @@ One local MCP server combining Workspace file access and persistent Memory. It e
 | `recall` | Retrieve relevant entries from the memory profile selected by the user. |
 | `remember` | Create or update durable entries in the selected memory profile. |
 
-Workspace and Memory remain separate modules inside one MCP process. The Memory browser dashboard is a separate local service.
+Workspace and Memory remain separate modules inside one MCP process. The Memory browser dashboard is a separate local service. Existing Personal, Projects, and Reference profiles are renamed to Save File 1, 2, and 3 on first start without discarding their stored entries.
 
 ## Requirements
 
@@ -30,8 +30,8 @@ Node 22.16 is required for the built-in `node:sqlite` module. The supported Node
    npm ci
    ```
 
-4. The first start creates the local `data/` directory and its settings files. The first run creates three empty memory profiles: **Personal**, **Projects**, and **Reference**. **Personal** is selected by default.
-5. On Windows, open `tools/Open-Workspace-Control.cmd` and choose the folder the model should be allowed to access. The default is the repository folder, with Restricted and Safe modes enabled.
+4. The first start creates the local `data/` directory and its settings files. The first run creates three empty memory profiles: **Save File 1**, **Save File 2**, and **Save File 3**. **Save File 1** is selected by default.
+5. In MCP Manager, open the Unified MCP server and select the folder the model should be allowed to access. Restricted and Safe modes are the defaults. The standalone Windows workspace helper remains available as a fallback.
 
 The generated `data/` folder contains machine-specific settings and memory databases. It is intentionally excluded from Git.
 
