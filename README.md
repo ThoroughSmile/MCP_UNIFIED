@@ -1,0 +1,122 @@
+# Unified Local AI MCP
+
+One local MCP server combining Workspace file access and persistent Memory. It exposes the same five model-facing tools:
+
+| Tool | Purpose |
+|---|---|
+| `read` | List folders and read selected line ranges from text files. |
+| `search` | Search file names and text contents within the allowed workspace. |
+| `edit` | Create, overwrite, replace, move, rename, and delete files when Operator Mode is enabled. |
+| `recall` | Retrieve relevant entries from the memory profile selected by the user. |
+| `remember` | Create or update durable entries in the selected memory profile. |
+
+Workspace and Memory remain separate modules inside one MCP process. The Memory browser dashboard is a separate local service.
+
+## Requirements
+
+- Windows 10/11 or a recent Linux distribution.
+- Node.js 22.16 or newer within the 22.x line, or Node.js 24.21 or newer within the 24.x line.
+- LM Studio or another MCP-compatible client for model tool access.
+
+Node 22.16 is required for the built-in `node:sqlite` module. The supported Node release lines are declared in `package.json` and tested by GitHub Actions on Windows and Linux.
+
+## Install
+
+1. Extract the repository to a permanent local folder.
+2. Open a terminal in that folder.
+3. Install the locked dependencies:
+
+   ```sh
+   npm ci
+   ```
+
+4. The first start creates the local `data/` directory and its settings files. The first run creates three empty memory profiles: **Personal**, **Projects**, and **Reference**. **Personal** is selected by default.
+5. On Windows, open `tools/Open-Workspace-Control.cmd` and choose the folder the model should be allowed to access. The default is the repository folder, with Restricted and Safe modes enabled.
+
+The generated `data/` folder contains machine-specific settings and memory databases. It is intentionally excluded from Git.
+
+## Connect to LM Studio
+
+Add the following entry to LM Studio's MCP configuration. Replace the example paths with the actual folder where you extracted the repository and the workspace folder you chose:
+
+```json
+{
+  "mcpServers": {
+    "unified-local-ai": {
+      "command": "node",
+      "args": ["C:\\Path\\To\\Unified-Local-AI-MCP\\server.mjs"],
+      "env": {
+        "UNIFIED_MCP_DATA_DIR": "C:\\Path\\To\\Unified-Local-AI-MCP\\data",
+        "WORKSPACE_ROOT": "C:\\Path\\To\\Your-Workspace"
+      }
+    }
+  }
+}
+```
+
+If `mcp.json` already contains other servers, add only the `unified-local-ai` entry inside its existing `mcpServers` object. Do not replace the entire file. Restart or refresh the MCP connection in LM Studio. Diagnostic messages are written to stderr; stdout is reserved for MCP communication.
+
+The `WORKSPACE_ROOT` environment value is a first-run fallback. The active restricted folder is stored in `data/workspace-settings.json` and can be changed with the Windows settings helper.
+
+## Memory Dashboard
+
+On Windows, run `tools/Start-Memory-Dashboard.cmd`. On any supported platform, run:
+
+```sh
+npm run dashboard
+```
+
+Open `http://127.0.0.1:8765` in a browser. The dashboard lets you select the active memory profile, create/edit/delete entries, and copy selected entries between profiles. The MCP's `recall` and `remember` tools always use the profile currently selected in the dashboard.
+
+## Workspace settings
+
+On Windows, open `tools/Open-Workspace-Control.cmd` to configure:
+
+- **Access scope:** Restricted to one folder, or unrestricted.
+- **Permission mode:** Safe (read/search only) or Operator (enables `edit`).
+- **Maximum lines per read:** 100–2,000; default 500.
+- **Maximum characters per read:** 4,000–120,000; default 32,000. This value is stored in `data/workspace-settings.json`.
+
+The running MCP watches the settings file and reloads valid changes automatically. Restricted mode and Safe Mode are the first-run defaults.
+
+## Efficiency and reliability
+
+### Workspace
+
+- File reads build a byte-offset line index once per unchanged file. Later ranges jump directly to their starting position instead of rescanning from line 1.
+- Cached indexes are invalidated after edits and when file metadata changes. The cache is bounded by file count and total indexed lines.
+- Very large files that exceed the index threshold fall back to streaming reads.
+- Character limits never silently cut a line in half. Complete lines are returned, and the next line is reported for continuation. If a single line is too long, the tool reports that explicitly.
+- Search streams eligible text files rather than loading each file into memory. Search results are capped on complete result lines.
+- Repeated identical reads/searches are detected within a short time window and receive a concise loop-protection response.
+- Both Windows (`\`) and POSIX (`/`) separators are recognized when interpreting relative move/rename destinations.
+
+### Memory
+
+- Memory databases use SQLite WAL mode and a busy timeout so the dashboard and MCP can use profiles more reliably at the same time.
+- An FTS5 full-text index and SQLite triggers keep the search index synchronized with creates, updates, deletes, and copies.
+- `recall` retrieves only the requested number of relevant entries from SQLite rather than loading and ranking the entire database on every call.
+- If FTS5 is unavailable in a particular SQLite build, recall falls back to compatibility search.
+- Memory output is capped between complete entries rather than cutting a saved entry in half.
+
+## Runtime data and GitHub
+
+All machine-specific settings and databases live under `data/`:
+
+- `data/workspace-settings.json`
+- `data/memory/MemoryFiles/*.sqlite`
+- `data/memory/memory-settings.json`
+
+The `.gitignore` excludes runtime data, SQLite databases, dependencies, logs, temporary files and secrets. Commit source code and the safe examples in `config-examples/`, not the contents of `data/`.
+
+## Tests
+
+Run:
+
+```sh
+npm test
+```
+
+The suite covers Windows-safe dashboard path construction, isolated memory profiles, SQLite create/update/copy/search, dashboard API protection, file indexing, UTF-8/CRLF handling, complete-line character limits, cache invalidation, path separators, and repeated-request protection.
+
+GitHub Actions runs the tests on Windows and Linux for the supported Node release lines. A live handshake with each MCP client should still be verified during installation on the target computer.
