@@ -5,6 +5,7 @@ import { createServer } from 'node:net';
 import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 
 function freePort() {
@@ -21,7 +22,7 @@ function freePort() {
 test('memory dashboard serves its UI and supports protected profile/memory operations', async () => {
   const dataDir = await mkdtemp(path.join(os.tmpdir(), 'unified-dashboard-test-'));
   const port = await freePort();
-  const projectRoot = path.resolve(new URL('..', import.meta.url).pathname);
+  const projectRoot = fileURLToPath(new URL('../', import.meta.url));
   const child = spawn(process.execPath, [path.join(projectRoot, 'memory-dashboard.mjs')], {
     cwd: projectRoot,
     env: {
@@ -54,7 +55,7 @@ test('memory dashboard serves its UI and supports protected profile/memory opera
 
     const state = await (await fetch(`${base}/api/state`)).json();
     assert.equal(state.files.length, 3);
-    assert.equal(state.activeMemoryFile, 'Qwen 4B Personal.sqlite');
+    assert.equal(state.activeMemoryFile, 'Personal.sqlite');
 
     const headers = {
       'Content-Type': 'application/json',
