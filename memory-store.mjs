@@ -85,6 +85,9 @@ export function readSettings() {
   catch (error) { throw new Error(`Cannot read memory settings: ${error.message}`); }
   const legacyNames = new Map(LEGACY_MEMORY_FILES);
   const activeMemoryFile = legacyNames.get(settings.activeMemoryFile) || settings.activeMemoryFile;
+  if (activeMemoryFile !== settings.activeMemoryFile) {
+    return writeSettings({ activeMemoryFile });
+  }
   return { schemaVersion: 3, activeMemoryFile: validateMemoryFileName(activeMemoryFile) };
 }
 

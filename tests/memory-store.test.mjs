@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -18,6 +18,8 @@ test('migrates legacy profile files and preserves the active slot', async () => 
 
   const state = store.initializeMemoryHome();
   assert.equal(state.activeMemoryFile, 'Save File 2.sqlite');
+  const migratedSettings = JSON.parse(await readFile(store.SETTINGS_PATH, 'utf8'));
+  assert.equal(migratedSettings.activeMemoryFile, 'Save File 2.sqlite');
   assert.equal(store.listMemoryFiles().length, 3);
   assert.deepEqual((await readdir(store.MEMORY_FILES_DIR)).sort(), [
     'Save File 1.sqlite', 'Save File 2.sqlite', 'Save File 3.sqlite',
