@@ -87,7 +87,7 @@ The running MCP watches the settings file and reloads valid changes automaticall
 - Cached indexes are invalidated after edits and when file metadata changes. The cache is bounded by file count and total indexed lines.
 - Very large files that exceed the index threshold fall back to streaming reads.
 - Character limits never silently cut a line in half. Complete lines are returned, and the next line is reported for continuation. If a single line is too long, the tool reports that explicitly.
-- Search streams eligible text files rather than loading each file into memory. Search results are capped on complete result lines.
+- Search streams eligible text files rather than loading each file into memory. Searches can target a folder or one specific file; explicitly targeted files are streamed even when they exceed the recursive-search 1 MB content limit. Matching lines are returned with nearby context, and result or scan limits are reported.
 - Repeated identical reads/searches are detected within a short time window and receive a concise loop-protection response.
 - Both Windows (`\`) and POSIX (`/`) separators are recognized when interpreting relative move/rename destinations.
 
@@ -117,6 +117,6 @@ Run:
 npm test
 ```
 
-The suite covers Windows-safe dashboard path construction, isolated memory profiles, SQLite create/update/copy/search, dashboard API protection, file indexing, UTF-8/CRLF handling, complete-line character limits, cache invalidation, path separators, and repeated-request protection.
+The suite covers Windows-safe dashboard path construction, isolated memory profiles, SQLite create/update/copy/search, dashboard API protection, file indexing, UTF-8/CRLF handling, complete-line character limits, cache invalidation, direct-file and large-file search, live workspace-root changes, path separators, and repeated-request protection.
 
 GitHub Actions runs the tests on Windows and Linux for the supported Node release lines. A live handshake with each MCP client should still be verified during installation on the target computer.
