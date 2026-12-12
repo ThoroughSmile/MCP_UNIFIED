@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, readdir, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -27,6 +27,38 @@ test('migrates legacy profile files and preserves the active slot', async () => 
   store.setActiveMemoryFile('Save File 1.sqlite');
 });
 
+
+test('memory initialization rejects a symlinked MemoryFiles directory', async (t) => {
+  const profileDirectory = store.MEMORY_FILES_DIR;
+  const backupDirectory = profileDirectory + '.original-test-directory';
+  const outsideDirectory = await mkdtemp(path.join(os.tmpdir(), 'unified-memory-files-outside-'));
+
+  await rename(profileDirectory, backupDirectory);
+  let linkCreated = false;
+  try {
+    await symlink(outsideDirectory, profileDirectory, process.platform === 'win32' ? 'junction' : 'dir');
+    linkCreated = true;
+  } catch (error) {
+    await rename(backupDirectory, profileDirectory);
+    await rm(outsideDirectory, { recursive: true, force: true });
+    if (['EPERM', 'EACCES', 'ENOTSUP', 'EINVAL'].includes(error.code)) {
+      t.skip('This environment does not permit creating directory symlinks or junctions.');
+      return;
+    }
+    throw error;
+  }
+
+  try {
+    assert.throws(
+      () => store.initializeMemoryHome(),
+      /MemoryFiles location must be a real directory/,
+    );
+  } finally {
+    if (linkCreated) await rm(profileDirectory, { recursive: true, force: true });
+    await rename(backupDirectory, profileDirectory);
+    await rm(outsideDirectory, { recursive: true, force: true });
+  }
+});
 
 test('memory profile resolver rejects symlinks inside the profile folder', async (t) => {
   const outsideDir = await mkdtemp(path.join(os.tmpdir(), 'unified-memory-outside-'));
