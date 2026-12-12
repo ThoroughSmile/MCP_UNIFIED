@@ -238,6 +238,33 @@ test('workspace settings directory rejects symlinks at startup and during reload
     await rm(outside, { recursive: true, force: true });
   }
 });
+test('workspace initialization does not create the target of a dangling settings-directory symlink', async (t) => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'unified-workspace-dangling-root-'));
+  const outside = await mkdtemp(path.join(os.tmpdir(), 'unified-workspace-dangling-outside-'));
+  const dataDir = path.join(root, 'linked-data');
+  const missingTarget = path.join(outside, 'must-not-be-created');
+  const server = { registerTool() { return { enable() {}, disable() {} }; } };
+  try {
+    try {
+      await symlink(missingTarget, dataDir, process.platform === 'win32' ? 'junction' : 'dir');
+    } catch (error) {
+      if (['EPERM', 'EACCES', 'ENOTSUP', 'EINVAL'].includes(error.code)) {
+        t.skip('This environment does not permit creating directory symlinks or junctions.');
+        return;
+      }
+      throw error;
+    }
+    await assert.rejects(
+      registerWorkspaceTools(server, { dataDir, defaultWorkspaceRoot: root }),
+      /Workspace settings directory must be a real directory, not a symbolic link/,
+    );
+    await assert.rejects(readdir(missingTarget), { code: 'ENOENT' });
+  } finally {
+    await rm(root, { recursive: true, force: true });
+    await rm(outside, { recursive: true, force: true });
+  }
+});
+
 test('workspace settings file rejects oversized configuration', async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'unified-settings-large-root-'));
   const dataDir = await mkdtemp(path.join(os.tmpdir(), 'unified-settings-large-data-'));
