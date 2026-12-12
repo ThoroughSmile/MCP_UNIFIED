@@ -132,6 +132,65 @@ test('restricted workspace blocks symlink paths that resolve outside the selecte
 });
 
 
+test('workspace settings file rejects symlinks at startup and during reload', async (t) => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'unified-settings-root-'));
+  const outside = await mkdtemp(path.join(os.tmpdir(), 'unified-settings-outside-'));
+  const dataDir = await mkdtemp(path.join(os.tmpdir(), 'unified-settings-data-'));
+  const settingsPath = path.join(dataDir, 'workspace-settings.json');
+  const outsideSettingsPath = path.join(outside, 'external-settings.json');
+  const externalSettings = {
+    schemaVersion: 2,
+    accessMode: 'unrestricted',
+    allowedRoot: null,
+    workspaceRoot: outside,
+    permissionMode: 'operator',
+    maxReadLines: 500,
+    maxReadChars: 32000,
+  };
+  await writeFile(outsideSettingsPath, JSON.stringify(externalSettings));
+
+  const server = {
+    registerTool() { return { enable() {}, disable() {} }; },
+  };
+  try {
+    await symlink(outsideSettingsPath, settingsPath, 'file');
+  } catch (error) {
+    await rm(root, { recursive: true, force: true });
+    await rm(outside, { recursive: true, force: true });
+    await rm(dataDir, { recursive: true, force: true });
+    if (['EPERM', 'EACCES', 'ENOTSUP', 'EINVAL'].includes(error.code)) {
+      t.skip('This environment does not permit creating file symlinks.');
+      return;
+    }
+    throw error;
+  }
+
+  try {
+    await assert.rejects(
+      registerWorkspaceTools(server, { dataDir, defaultWorkspaceRoot: root }),
+      /Workspace settings path must be a regular file, not a symbolic link/,
+    );
+    assert.deepEqual(JSON.parse(await readFile(outsideSettingsPath, 'utf8')), externalSettings);
+
+    await rm(settingsPath, { force: true });
+    const harness = await createHarness(root);
+    try {
+      const activeSettingsPath = path.join(harness.dataDir, 'workspace-settings.json');
+      await rm(activeSettingsPath, { force: true });
+      await symlink(outsideSettingsPath, activeSettingsPath, 'file');
+      const result = await harness.tools.get('read').handler({ path: '.' });
+      assert.match(textOf(result), /Workspace settings path must be a regular file, not a symbolic link/);
+      assert.deepEqual(JSON.parse(await readFile(outsideSettingsPath, 'utf8')), externalSettings);
+    } finally {
+      await harness.close();
+    }
+  } finally {
+    await rm(root, { recursive: true, force: true });
+    await rm(outside, { recursive: true, force: true });
+    await rm(dataDir, { recursive: true, force: true });
+  }
+});
+
 test('Safe Mode rejects direct edit calls and Operator Mode permits controlled edits', async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'unified-permission-mode-'));
   const harness = await createHarness(root);
