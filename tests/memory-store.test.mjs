@@ -130,6 +130,66 @@ test('memory initialization rejects a symlinked UNIFIED_MCP_DATA_DIR', async (t)
     await rm(outsideDirectory, { recursive: true, force: true });
   }
 });
+test('memory initialization does not create the target of a dangling MEMORY_HOME symlink', async (t) => {
+  const memoryHome = store.MEMORY_HOME;
+  const backupDirectory = memoryHome + '.original-test-dangling-home';
+  const outsideDirectory = await mkdtemp(path.join(os.tmpdir(), 'unified-memory-dangling-home-'));
+  const missingTarget = path.join(outsideDirectory, 'must-not-be-created');
+  await rename(memoryHome, backupDirectory);
+  try {
+    try {
+      await symlink(missingTarget, memoryHome, process.platform === 'win32' ? 'junction' : 'dir');
+    } catch (error) {
+      await rename(backupDirectory, memoryHome);
+      await rm(outsideDirectory, { recursive: true, force: true });
+      if (['EPERM', 'EACCES', 'ENOTSUP', 'EINVAL'].includes(error.code)) {
+        t.skip('This environment does not permit creating directory symlinks or junctions.');
+        return;
+      }
+      throw error;
+    }
+    assert.throws(
+      () => store.initializeMemoryHome(),
+      /memory home must be a real directory, not a symbolic link/,
+    );
+    await assert.rejects(readdir(missingTarget), { code: 'ENOENT' });
+  } finally {
+    await rm(memoryHome, { recursive: true, force: true });
+    await rename(backupDirectory, memoryHome);
+    await rm(outsideDirectory, { recursive: true, force: true });
+  }
+});
+
+test('memory initialization does not create the target of a dangling MemoryFiles symlink', async (t) => {
+  const profileDirectory = store.MEMORY_FILES_DIR;
+  const backupDirectory = profileDirectory + '.original-test-dangling-files';
+  const outsideDirectory = await mkdtemp(path.join(os.tmpdir(), 'unified-memory-dangling-files-'));
+  const missingTarget = path.join(outsideDirectory, 'must-not-be-created');
+  await rename(profileDirectory, backupDirectory);
+  try {
+    try {
+      await symlink(missingTarget, profileDirectory, process.platform === 'win32' ? 'junction' : 'dir');
+    } catch (error) {
+      await rename(backupDirectory, profileDirectory);
+      await rm(outsideDirectory, { recursive: true, force: true });
+      if (['EPERM', 'EACCES', 'ENOTSUP', 'EINVAL'].includes(error.code)) {
+        t.skip('This environment does not permit creating directory symlinks or junctions.');
+        return;
+      }
+      throw error;
+    }
+    assert.throws(
+      () => store.initializeMemoryHome(),
+      /MemoryFiles location must be a real directory, not a symbolic link/,
+    );
+    await assert.rejects(readdir(missingTarget), { code: 'ENOENT' });
+  } finally {
+    await rm(profileDirectory, { recursive: true, force: true });
+    await rename(backupDirectory, profileDirectory);
+    await rm(outsideDirectory, { recursive: true, force: true });
+  }
+});
+
 test('memory initialization rejects a symlinked MEMORY_HOME directory', async (t) => {
   const memoryHome = store.MEMORY_HOME;
   const backupDirectory = memoryHome + '.original-test-home';
