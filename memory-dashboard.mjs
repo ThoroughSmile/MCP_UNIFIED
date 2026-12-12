@@ -4,6 +4,7 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isLocalDashboardHost, isLocalDashboardOrigin } from './dashboard-security.mjs';
 import {
   copyMemories, createMemoryFile, deleteMemory, initializeAndGetState,
   listMemories, saveMemory, setActiveMemoryFile,
@@ -26,13 +27,6 @@ function json(res, status, data) {
     'Referrer-Policy': 'no-referrer',
   });
   res.end(body);
-}
-
-function localHost(req) {
-  try {
-    const host = new URL(`http://${req.headers.host || ''}`).hostname.toLowerCase();
-    return host === '127.0.0.1' || host === 'localhost';
-  } catch { return false; }
 }
 
 function sameToken(value) {
@@ -71,7 +65,7 @@ function sendStatic(res, name, token) {
 }
 
 const server = http.createServer(async (req, res) => {
-  if (!localHost(req)) return json(res, 403, { error: 'Local access only.' });
+  if (!isLocalDashboardHost(req.headers.host, PORT)) return json(res, 403, { error: 'Local access only.' });
   const url = new URL(req.url || '/', `http://${HOST}:${PORT}`);
   try {
     if (req.method === 'GET' && url.pathname === '/') return sendStatic(res, 'index.html', TOKEN);
@@ -81,9 +75,8 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname.startsWith('/api/')) {
       if (req.method !== 'GET') {
         const origin = req.headers.origin;
-        if (origin) {
-          const parsed = new URL(origin);
-          if (!['127.0.0.1', 'localhost'].includes(parsed.hostname)) return json(res, 403, { error: 'Cross-origin requests are not allowed.' });
+        if (origin && !isLocalDashboardOrigin(origin, PORT)) {
+          return json(res, 403, { error: 'Cross-origin requests are not allowed.' });
         }
         if (!sameToken(req.headers['x-memory-token'])) return json(res, 403, { error: 'Session token missing or invalid. Refresh the dashboard.' });
       }
