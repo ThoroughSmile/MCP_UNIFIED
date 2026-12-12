@@ -37,7 +37,9 @@ export function normalizeWorkspaceSettings(raw, fallbackRoot = process.env.WORKS
   const permissionMode = raw.permissionMode ?? 'safe';
   if (!['restricted', 'unrestricted'].includes(accessMode)) throw new Error("accessMode must be 'restricted' or 'unrestricted'.");
   if (!['safe', 'operator'].includes(permissionMode)) throw new Error("permissionMode must be 'safe' or 'operator'.");
-  const allowedRoot = accessMode === 'restricted' ? String(raw.allowedRoot ?? fallbackRoot).trim() : null;
+  const workspaceRoot = String(raw.workspaceRoot ?? fallbackRoot).trim();
+  if (!workspaceRoot) throw new Error('A workspace folder is required for relative paths.');
+  const allowedRoot = accessMode === 'restricted' ? String(raw.allowedRoot ?? workspaceRoot).trim() : null;
   if (accessMode === 'restricted' && !allowedRoot) throw new Error('Restricted mode requires an allowed folder.');
   const maxReadLines = Number(raw.maxReadLines ?? DEFAULT_MAX_READ_LINES);
   const maxReadChars = Number(raw.maxReadChars ?? DEFAULT_MAX_READ_CHARS);
@@ -47,7 +49,7 @@ export function normalizeWorkspaceSettings(raw, fallbackRoot = process.env.WORKS
   if (!Number.isInteger(maxReadChars) || maxReadChars < 4_000 || maxReadChars > MAX_READ_CHARS_LIMIT) {
     throw new Error(`Maximum characters per read must be between 4,000 and ${MAX_READ_CHARS_LIMIT}.`);
   }
-  return { schemaVersion: 2, accessMode, allowedRoot, permissionMode, maxReadLines, maxReadChars };
+  return { schemaVersion: 2, accessMode, allowedRoot, workspaceRoot, permissionMode, maxReadLines, maxReadChars };
 }
 
 function signature(info) {
