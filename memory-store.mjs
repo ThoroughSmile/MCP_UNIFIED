@@ -62,7 +62,16 @@ export function sanitizeFileLabel(label) {
   return `${clean}.sqlite`;
 }
 
+function assertMemoryHomeDirectory() {
+  const info = lstatSync(MEMORY_HOME);
+  if (info.isSymbolicLink() || !info.isDirectory()) {
+    throw new Error('The memory home must be a real directory, not a symbolic link.');
+  }
+  return path.resolve(MEMORY_HOME);
+}
+
 function assertMemoryFilesDirectory() {
+  assertMemoryHomeDirectory();
   const info = lstatSync(MEMORY_FILES_DIR);
   if (info.isSymbolicLink() || !info.isDirectory()) {
     throw new Error('The MemoryFiles location must be a real directory, not a symbolic link.');
@@ -93,6 +102,7 @@ export function resolveMemoryFile(fileName) {
 }
 
 function assertMemorySettingsFile() {
+  assertMemoryHomeDirectory();
   try {
     const info = lstatSync(SETTINGS_PATH);
     if (info.isSymbolicLink() || !info.isFile()) {
@@ -105,6 +115,7 @@ function assertMemorySettingsFile() {
 
 export function readSettings() {
   mkdirSync(MEMORY_HOME, { recursive: true });
+  assertMemoryHomeDirectory();
   assertMemorySettingsFile();
   if (!existsSync(SETTINGS_PATH)) {
     const initial = { schemaVersion: 3, activeMemoryFile: DEFAULT_MEMORY_FILES[0].fileName };
@@ -125,6 +136,7 @@ export function readSettings() {
 export function writeSettings(settings) {
   const activeMemoryFile = validateMemoryFileName(settings.activeMemoryFile);
   mkdirSync(MEMORY_HOME, { recursive: true });
+  assertMemoryHomeDirectory();
   assertMemorySettingsFile();
   const payload = `${JSON.stringify({ schemaVersion: 3, activeMemoryFile }, null, 2)}\n`;
   const temp = `${SETTINGS_PATH}.${process.pid}.tmp`;
@@ -164,8 +176,27 @@ function ensureFts(db) {
 }
 
 export function openMemoryDatabase(filePath) {
-  mkdirSync(path.dirname(filePath), { recursive: true });
-  const db = new DatabaseSync(filePath);
+  const root = assertMemoryFilesDirectory();
+  const resolvedPath = path.resolve(filePath);
+  if (path.dirname(resolvedPath) !== root) {
+    throw new Error('Memory databases must be opened directly from the MemoryFiles directory.');
+  }
+  for (const candidate of [
+    resolvedPath,
+    `${resolvedPath}-wal`,
+    `${resolvedPath}-shm`,
+    `${resolvedPath}-journal`,
+  ]) {
+    try {
+      const info = lstatSync(candidate);
+      if (info.isSymbolicLink() || !info.isFile()) {
+        throw new Error('Memory database and sidecar files must be regular files, not symbolic links.');
+      }
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error;
+    }
+  }
+  const db = new DatabaseSync(resolvedPath);
   db.exec('PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON; PRAGMA synchronous=NORMAL; PRAGMA journal_mode=WAL; PRAGMA temp_store=MEMORY;');
   db.exec(`
     CREATE TABLE IF NOT EXISTS memories (
@@ -196,6 +227,7 @@ export function openMemoryDatabase(filePath) {
 
 export function initializeMemoryHome() {
   mkdirSync(MEMORY_HOME, { recursive: true });
+  assertMemoryHomeDirectory();
   try {
     mkdirSync(MEMORY_FILES_DIR);
   } catch (error) {
