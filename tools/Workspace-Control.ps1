@@ -64,7 +64,7 @@ $form.Controls.Add($folderLabel)
 $folderBox = New-Object System.Windows.Forms.TextBox
 $folderBox.Location = New-Object System.Drawing.Point(112, 105)
 $folderBox.Size = New-Object System.Drawing.Size(355, 25)
-$folderBox.Text = [string]$defaults.allowedRoot
+$folderBox.Text = [string]$defaults.workspaceRoot
 $form.Controls.Add($folderBox)
 $browse = New-Object System.Windows.Forms.Button
 $browse.Text = 'Browse…'
