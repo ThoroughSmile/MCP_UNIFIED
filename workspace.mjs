@@ -118,7 +118,6 @@ async function readSettingsFile(settingsPath, fallbackRoot) {
 }
 
 async function ensureSettingsFile(settingsPath, fallbackRoot) {
-  await mkdir(path.dirname(settingsPath), { recursive: true });
   await assertRegularSettingsFile(settingsPath);
   try {
     await stat(settingsPath);
