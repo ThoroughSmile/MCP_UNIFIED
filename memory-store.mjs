@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import {
   existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync,
@@ -156,10 +157,11 @@ export function writeSettings(settings) {
   ensureMemoryDirectories();
   assertMemorySettingsFile();
   const payload = `${JSON.stringify({ schemaVersion: 3, activeMemoryFile }, null, 2)}\n`;
-  const temp = `${SETTINGS_PATH}.${process.pid}.tmp`;
-  writeFileSync(temp, payload, 'utf8');
+  const temp = `${SETTINGS_PATH}.${process.pid}.${randomUUID()}.tmp`;
+  writeFileSync(temp, payload, { encoding: 'utf8', flag: 'wx' });
   try { renameSync(temp, SETTINGS_PATH); }
   catch {
+    assertMemorySettingsFile();
     writeFileSync(SETTINGS_PATH, payload, 'utf8');
     rmSync(temp, { force: true });
   }
