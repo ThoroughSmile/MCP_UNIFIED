@@ -28,6 +28,43 @@ test('migrates legacy profile files and preserves the active slot', async () => 
 });
 
 
+test('memory settings file rejects symbolic links', async (t) => {
+  const settingsPath = store.SETTINGS_PATH;
+  const backupPath = settingsPath + '.original-test-settings';
+  const outsideDir = await mkdtemp(path.join(os.tmpdir(), 'unified-memory-settings-outside-'));
+  const outsideFile = path.join(outsideDir, 'settings.json');
+  await writeFile(outsideFile, JSON.stringify({ schemaVersion: 3, activeMemoryFile: 'Save File 1.sqlite' }));
+
+  await rename(settingsPath, backupPath);
+  try {
+    await symlink(outsideFile, settingsPath, 'file');
+  } catch (error) {
+    await rename(backupPath, settingsPath);
+    await rm(outsideDir, { recursive: true, force: true });
+    if (['EPERM', 'EACCES', 'ENOTSUP', 'EINVAL'].includes(error.code)) {
+      t.skip('This environment does not permit creating file symlinks.');
+      return;
+    }
+    throw error;
+  }
+
+  try {
+    assert.throws(() => store.readSettings(), /must be a regular file/);
+    assert.throws(
+      () => store.writeSettings({ activeMemoryFile: 'Save File 1.sqlite' }),
+      /must be a regular file/,
+    );
+    assert.equal(
+      JSON.parse(await readFile(outsideFile, 'utf8')).activeMemoryFile,
+      'Save File 1.sqlite',
+    );
+  } finally {
+    await rm(settingsPath, { force: true });
+    await rename(backupPath, settingsPath);
+    await rm(outsideDir, { recursive: true, force: true });
+  }
+});
+
 test('memory initialization rejects a symlinked MemoryFiles directory', async (t) => {
   const profileDirectory = store.MEMORY_FILES_DIR;
   const backupDirectory = profileDirectory + '.original-test-directory';
