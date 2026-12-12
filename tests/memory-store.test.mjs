@@ -74,8 +74,6 @@ test('memory initialization rejects a symlinked MEMORY_HOME directory', async (t
     try {
       await symlink(outsideDirectory, memoryHome, process.platform === 'win32' ? 'junction' : 'dir');
     } catch (error) {
-      await rename(backupDirectory, memoryHome);
-      await rm(outsideDirectory, { recursive: true, force: true });
       if (['EPERM', 'EACCES', 'ENOTSUP', 'EINVAL'].includes(error.code)) {
         t.skip('This environment does not permit creating directory symlinks or junctions.');
         return;
@@ -97,7 +95,7 @@ test('memory initialization rejects a symlinked MEMORY_HOME directory', async (t
 test('memory database rejects symbolic-link sidecars', async (t) => {
   const outsideDirectory = await mkdtemp(path.join(os.tmpdir(), 'unified-memory-sidecar-outside-'));
   const outsideFile = path.join(outsideDirectory, 'external-sidecar');
-  const dbPath = store.resolveMemoryFile('Save File 1.sqlite');
+  const dbPath = store.resolveMemoryFile('sidecar-test.sqlite');
   const sidecarPath = `${dbPath}-wal`;
   await writeFile(outsideFile, 'external sidecar must remain untouched');
   try {
