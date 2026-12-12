@@ -10,6 +10,7 @@ New-Item -ItemType Directory -Force -Path $dataDir | Out-Null
 $defaults = [ordered]@{
     schemaVersion = 2
     accessMode = 'restricted'
+    workspaceRoot = $(if ($env:WORKSPACE_ROOT) { $env:WORKSPACE_ROOT } else { $projectRoot })
     allowedRoot = $(if ($env:WORKSPACE_ROOT) { $env:WORKSPACE_ROOT } else { $projectRoot })
     permissionMode = 'safe'
     maxReadLines = 500
@@ -20,6 +21,8 @@ try {
         $saved = Get-Content -LiteralPath $configPath -Raw | ConvertFrom-Json
         if ($saved.accessMode -in @('restricted','unrestricted')) { $defaults.accessMode = $saved.accessMode }
         if ($saved.allowedRoot) { $defaults.allowedRoot = [string]$saved.allowedRoot }
+        if ($saved.workspaceRoot) { $defaults.workspaceRoot = [string]$saved.workspaceRoot }
+        elseif ($saved.accessMode -eq 'restricted' -and $saved.allowedRoot) { $defaults.workspaceRoot = [string]$saved.allowedRoot }
         if ($saved.permissionMode -in @('safe','operator')) { $defaults.permissionMode = $saved.permissionMode }
         if ($saved.maxReadLines) { $defaults.maxReadLines = [int]$saved.maxReadLines }
         if ($saved.maxReadChars) { $defaults.maxReadChars = [int]$saved.maxReadChars }
@@ -54,7 +57,7 @@ $unrestricted.AutoSize = $true
 $scope.Controls.Add($unrestricted)
 
 $folderLabel = New-Object System.Windows.Forms.Label
-$folderLabel.Text = 'Allowed folder:'
+$folderLabel.Text = 'Default workspace folder:'
 $folderLabel.Location = New-Object System.Drawing.Point(20, 109)
 $folderLabel.AutoSize = $true
 $form.Controls.Add($folderLabel)
@@ -140,7 +143,7 @@ $unrestricted.Add_CheckedChanged($updateFolderControls)
 
 $browse.Add_Click({
     $dialog = New-Object System.Windows.Forms.FolderBrowserDialog
-    $dialog.Description = 'Choose the folder the model is allowed to access.'
+    $dialog.Description = 'Choose the folder used for relative workspace paths.'
     $dialog.ShowNewFolderButton = $false
     if (Test-Path -LiteralPath $folderBox.Text -PathType Container) { $dialog.SelectedPath = $folderBox.Text }
     if ($dialog.ShowDialog($form) -eq [System.Windows.Forms.DialogResult]::OK) { $folderBox.Text = $dialog.SelectedPath }
@@ -151,13 +154,11 @@ $save.Add_Click({
     $access = if ($unrestricted.Checked) { 'unrestricted' } else { 'restricted' }
     $permissionMode = if ($operator.Checked) { 'operator' } else { 'safe' }
     $root = $folderBox.Text.Trim()
-    if ($access -eq 'restricted') {
-        if (-not (Test-Path -LiteralPath $root -PathType Container)) {
-            [System.Windows.Forms.MessageBox]::Show('Choose an existing folder using Browse.','Folder required') | Out-Null
-            return
-        }
-        $root = (Resolve-Path -LiteralPath $root).Path
+    if (-not (Test-Path -LiteralPath $root -PathType Container)) {
+        [System.Windows.Forms.MessageBox]::Show('Choose an existing workspace folder using Browse.','Folder required') | Out-Null
+        return
     }
+    $root = (Resolve-Path -LiteralPath $root).Path
     if ($access -eq 'unrestricted' -and $permissionMode -eq 'operator') {
         $answer = [System.Windows.Forms.MessageBox]::Show('This gives the model file-management access to anything your Windows account can access. Continue?','Confirm access',[System.Windows.Forms.MessageBoxButtons]::YesNo,[System.Windows.Forms.MessageBoxIcon]::Warning)
         if ($answer -ne [System.Windows.Forms.DialogResult]::Yes) { return }
@@ -165,6 +166,7 @@ $save.Add_Click({
     $settings = [ordered]@{
         schemaVersion = 2
         accessMode = $access
+        workspaceRoot = $root
         allowedRoot = if ($access -eq 'restricted') { $root } else { $null }
         permissionMode = $permissionMode
         maxReadLines = $readSlider.Value
