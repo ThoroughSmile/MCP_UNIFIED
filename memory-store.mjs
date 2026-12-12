@@ -62,12 +62,28 @@ export function sanitizeFileLabel(label) {
   return `${clean}.sqlite`;
 }
 
+function assertMemoryDataDirectory() {
+  const info = lstatSync(DATA_DIR);
+  if (info.isSymbolicLink() || !info.isDirectory()) {
+    throw new Error('The memory data directory must be a real directory, not a symbolic link.');
+  }
+  return path.resolve(DATA_DIR);
+}
+
 function assertMemoryHomeDirectory() {
+  assertMemoryDataDirectory();
   const info = lstatSync(MEMORY_HOME);
   if (info.isSymbolicLink() || !info.isDirectory()) {
     throw new Error('The memory home must be a real directory, not a symbolic link.');
   }
   return path.resolve(MEMORY_HOME);
+}
+
+function ensureMemoryDirectories() {
+  mkdirSync(DATA_DIR, { recursive: true });
+  assertMemoryDataDirectory();
+  mkdirSync(MEMORY_HOME, { recursive: true });
+  assertMemoryHomeDirectory();
 }
 
 function assertMemoryFilesDirectory() {
@@ -114,8 +130,7 @@ function assertMemorySettingsFile() {
 }
 
 export function readSettings() {
-  mkdirSync(MEMORY_HOME, { recursive: true });
-  assertMemoryHomeDirectory();
+  ensureMemoryDirectories();
   assertMemorySettingsFile();
   if (!existsSync(SETTINGS_PATH)) {
     const initial = { schemaVersion: 3, activeMemoryFile: DEFAULT_MEMORY_FILES[0].fileName };
@@ -135,8 +150,7 @@ export function readSettings() {
 
 export function writeSettings(settings) {
   const activeMemoryFile = validateMemoryFileName(settings.activeMemoryFile);
-  mkdirSync(MEMORY_HOME, { recursive: true });
-  assertMemoryHomeDirectory();
+  ensureMemoryDirectories();
   assertMemorySettingsFile();
   const payload = `${JSON.stringify({ schemaVersion: 3, activeMemoryFile }, null, 2)}\n`;
   const temp = `${SETTINGS_PATH}.${process.pid}.tmp`;
@@ -226,8 +240,7 @@ export function openMemoryDatabase(filePath) {
 }
 
 export function initializeMemoryHome() {
-  mkdirSync(MEMORY_HOME, { recursive: true });
-  assertMemoryHomeDirectory();
+  ensureMemoryDirectories();
   try {
     mkdirSync(MEMORY_FILES_DIR);
   } catch (error) {
