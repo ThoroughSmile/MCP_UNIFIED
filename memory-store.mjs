@@ -124,6 +124,9 @@ function assertMemorySettingsFile() {
     if (info.isSymbolicLink() || !info.isFile()) {
       throw new Error('The memory settings file must be a regular file, not a symbolic link.');
     }
+    if (info.size > 64 * 1024) {
+      throw new Error('The memory settings file exceeds the 64 KB size limit.');
+    }
   } catch (error) {
     if (error.code !== 'ENOENT') throw error;
   }
