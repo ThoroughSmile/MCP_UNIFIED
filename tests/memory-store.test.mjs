@@ -65,6 +65,63 @@ test('memory settings file rejects symbolic links', async (t) => {
   }
 });
 
+test('memory initialization rejects a symlinked MEMORY_HOME directory', async (t) => {
+  const memoryHome = store.MEMORY_HOME;
+  const backupDirectory = memoryHome + '.original-test-home';
+  const outsideDirectory = await mkdtemp(path.join(os.tmpdir(), 'unified-memory-home-outside-'));
+  await rename(memoryHome, backupDirectory);
+  try {
+    try {
+      await symlink(outsideDirectory, memoryHome, process.platform === 'win32' ? 'junction' : 'dir');
+    } catch (error) {
+      await rename(backupDirectory, memoryHome);
+      await rm(outsideDirectory, { recursive: true, force: true });
+      if (['EPERM', 'EACCES', 'ENOTSUP', 'EINVAL'].includes(error.code)) {
+        t.skip('This environment does not permit creating directory symlinks or junctions.');
+        return;
+      }
+      throw error;
+    }
+    assert.throws(
+      () => store.initializeMemoryHome(),
+      /memory home must be a real directory, not a symbolic link/,
+    );
+    assert.deepEqual(await readdir(outsideDirectory), []);
+  } finally {
+    await rm(memoryHome, { recursive: true, force: true });
+    await rename(backupDirectory, memoryHome);
+    await rm(outsideDirectory, { recursive: true, force: true });
+  }
+});
+
+test('memory database rejects symbolic-link sidecars', async (t) => {
+  const outsideDirectory = await mkdtemp(path.join(os.tmpdir(), 'unified-memory-sidecar-outside-'));
+  const outsideFile = path.join(outsideDirectory, 'external-sidecar');
+  const dbPath = store.resolveMemoryFile('Save File 1.sqlite');
+  const sidecarPath = `${dbPath}-wal`;
+  await writeFile(outsideFile, 'external sidecar must remain untouched');
+  try {
+    await symlink(outsideFile, sidecarPath, 'file');
+  } catch (error) {
+    await rm(outsideDirectory, { recursive: true, force: true });
+    if (['EPERM', 'EACCES', 'ENOTSUP', 'EINVAL'].includes(error.code)) {
+      t.skip('This environment does not permit creating file symlinks.');
+      return;
+    }
+    throw error;
+  }
+  try {
+    assert.throws(
+      () => store.openMemoryDatabase(dbPath),
+      /Memory database and sidecar files must be regular files/,
+    );
+    assert.equal(await readFile(outsideFile, 'utf8'), 'external sidecar must remain untouched');
+  } finally {
+    await rm(sidecarPath, { force: true });
+    await rm(outsideDirectory, { recursive: true, force: true });
+  }
+});
+
 test('memory initialization rejects a symlinked MemoryFiles directory', async (t) => {
   const profileDirectory = store.MEMORY_FILES_DIR;
   const backupDirectory = profileDirectory + '.original-test-directory';
