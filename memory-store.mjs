@@ -80,10 +80,19 @@ function assertMemoryHomeDirectory() {
   return path.resolve(MEMORY_HOME);
 }
 
+function ensureDirectoryExistsWithoutFollowingLink(directory) {
+  try {
+    lstatSync(directory);
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+    mkdirSync(directory, { recursive: true });
+  }
+}
+
 function ensureMemoryDirectories() {
-  mkdirSync(DATA_DIR, { recursive: true });
+  ensureDirectoryExistsWithoutFollowingLink(DATA_DIR);
   assertMemoryDataDirectory();
-  mkdirSync(MEMORY_HOME, { recursive: true });
+  ensureDirectoryExistsWithoutFollowingLink(MEMORY_HOME);
   assertMemoryHomeDirectory();
 }
 
@@ -246,11 +255,7 @@ export function openMemoryDatabase(filePath) {
 
 export function initializeMemoryHome() {
   ensureMemoryDirectories();
-  try {
-    mkdirSync(MEMORY_FILES_DIR);
-  } catch (error) {
-    if (error.code !== 'EEXIST') throw error;
-  }
+  ensureDirectoryExistsWithoutFollowingLink(MEMORY_FILES_DIR);
   assertMemoryFilesDirectory();
   migrateLegacyMemoryFiles();
   const created = [];
