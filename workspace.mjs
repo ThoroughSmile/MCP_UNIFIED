@@ -68,7 +68,27 @@ async function resolveNewPath(input, currentSettings, defaultWorkspaceRoot) {
   return destination;
 }
 
+async function assertSettingsDirectory(settingsPath) {
+  const directory = path.dirname(settingsPath);
+  try {
+    let info;
+    try {
+      info = await lstat(directory);
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error;
+      await mkdir(directory, { recursive: true });
+      info = await lstat(directory);
+    }
+    if (info.isSymbolicLink() || !info.isDirectory()) {
+      throw new Error('Workspace settings directory must be a real directory, not a symbolic link.');
+    }
+  } catch (error) {
+    throw error;
+  }
+}
+
 async function assertRegularSettingsFile(settingsPath) {
+  await assertSettingsDirectory(settingsPath);
   try {
     const info = await lstat(settingsPath);
     if (info.isSymbolicLink() || !info.isFile()) {
