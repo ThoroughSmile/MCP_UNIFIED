@@ -101,6 +101,8 @@ The running MCP watches the settings file and reloads valid changes automaticall
 - If FTS5 is unavailable in a particular SQLite build, recall falls back to compatibility search.
 - Memory output is capped between complete entries rather than cutting a saved entry in half.
 
+The Memory Dashboard validates the exact loopback Host and port and checks browser Origin ports on write requests. Mutating dashboard requests also require a per-process session token. Memory profile database paths reject symbolic links, so a profile filename cannot transparently redirect SQLite outside the MemoryFiles folder.
+
 ## Runtime data and GitHub
 
 All machine-specific settings and databases live under `data/`:
