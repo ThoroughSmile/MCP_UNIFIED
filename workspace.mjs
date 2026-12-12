@@ -36,7 +36,8 @@ function resolveInputPath(input, currentSettings, defaultWorkspaceRoot) {
   if (currentSettings.accessMode === 'restricted') {
     return path.isAbsolute(value) ? path.resolve(value) : path.resolve(currentSettings.allowedRoot, value);
   }
-  return path.isAbsolute(value) ? path.resolve(value) : path.resolve(defaultWorkspaceRoot, value);
+  const workspaceRoot = currentSettings.workspaceRoot || defaultWorkspaceRoot;
+  return path.isAbsolute(value) ? path.resolve(value) : path.resolve(workspaceRoot, value);
 }
 
 function assertAllowed(target, currentSettings) {
@@ -98,7 +99,14 @@ async function ensureSettingsFile(settingsPath, fallbackRoot) {
 }
 
 async function walkFiles(startDirectory, state, onFile) {
-  if (state.filesVisited >= MAX_SEARCH_FILES || state.results.length >= state.resultLimit) return;
+  if (state.filesVisited >= MAX_SEARCH_FILES) {
+    state.fileLimitReached = true;
+    return;
+  }
+  if (state.results.length >= state.resultLimit) {
+    state.resultLimitReached = true;
+    return;
+  }
   let entries;
   try {
     entries = await readdir(startDirectory, { withFileTypes: true });
@@ -108,7 +116,14 @@ async function walkFiles(startDirectory, state, onFile) {
   }
   entries.sort((a, b) => a.name.localeCompare(b.name));
   for (const entry of entries) {
-    if (state.filesVisited >= MAX_SEARCH_FILES || state.results.length >= state.resultLimit) break;
+    if (state.results.length >= state.resultLimit) {
+      state.resultLimitReached = true;
+      break;
+    }
+    if (state.filesVisited >= MAX_SEARCH_FILES) {
+      state.fileLimitReached = true;
+      break;
+    }
     if (entry.isSymbolicLink()) continue;
     const fullPath = path.join(startDirectory, entry.name);
     if (entry.isDirectory()) {
@@ -126,24 +141,28 @@ async function walkFiles(startDirectory, state, onFile) {
   }
 }
 
-async function findFirstTextMatch(filePath, needle) {
+async function findTextMatches(filePath, needle, maxMatches = 3) {
   const input = createReadStream(filePath, { encoding: 'utf8' });
   const lines = createInterface({ input, crlfDelay: Infinity });
+  const matches = [];
   let lineNumber = 0;
   try {
     for await (const line of lines) {
       lineNumber += 1;
-      if (line.toLowerCase().includes(needle)) {
-        lines.close();
-        input.destroy();
-        return { lineNumber, snippet: line.trim().slice(0, 240) };
+      if (line.toLocaleLowerCase().includes(needle)) {
+        matches.push({ lineNumber, snippet: line.trim().slice(0, 240) });
+        if (matches.length >= maxMatches) {
+          lines.close();
+          input.destroy();
+          break;
+        }
       }
     }
   } finally {
     lines.close();
     input.destroy();
   }
-  return null;
+  return matches;
 }
 
 export async function registerWorkspaceTools(server, options = {}) {
@@ -239,7 +258,7 @@ export async function registerWorkspaceTools(server, options = {}) {
   });
 
   server.registerTool('search', {
-    description: 'Search file names and text contents under a directory. Searches text as a stream rather than loading each file fully into memory. Recursive search skips common generated/dependency folders and binary file types. In Restricted mode, relative paths start at the selected folder. In Unrestricted mode, relative paths start at the configured workspace folder; absolute paths can address other locations.',
+    description: 'Search file names and text contents under a directory, or search one explicitly named file. Matching is case-insensitive literal substring matching. Returns up to three matching lines per file. Recursive search skips common generated/dependency folders and binary file types; files over 1 MB are skipped for content searches. In Restricted mode, relative paths start at the selected folder. In Unrestricted mode, relative paths start at the configured workspace folder; absolute paths can address other locations.',
     inputSchema: z.object({
       query: z.string().min(1).max(200),
       path: z.string().default('.'),
@@ -250,30 +269,51 @@ export async function registerWorkspaceTools(server, options = {}) {
       const currentSettings = await refreshSettings();
       const start = await resolveExistingPath(requestedPath, currentSettings, defaultWorkspaceRoot);
       const info = await stat(start);
-      if (!info.isDirectory()) throw new Error('Search path must be a folder.');
+      if (!info.isDirectory() && !info.isFile()) throw new Error('Search path must be a folder or a regular file.');
       const repeated = repeatedSearches(`${start}|${query.toLocaleLowerCase()}|${limit}`);
       if (repeated > 2) {
         return errorResult(new Error('Loop protection: this exact search was already run twice recently. Use the previous results or change the search terms or folder.'));
       }
       const needle = query.toLocaleLowerCase();
-      const state = { filesVisited: 0, directoriesSkipped: 0, results: [], resultLimit: limit, searchRoot: start };
-      await walkFiles(start, state, async (fullPath, name) => {
+      const state = {
+        filesVisited: 0, directoriesSkipped: 0, filesSkippedByType: 0,
+        oversizedFilesSkipped: 0, unreadableFilesSkipped: 0,
+        resultLimit: limit, results: [], searchRoot: info.isDirectory() ? start : path.dirname(start),
+        resultLimitReached: false, fileLimitReached: false,
+      };
+      const inspectFile = async (fullPath, name) => {
         const displayPath = currentSettings.accessMode === 'restricted'
-          ? path.relative(currentSettings.allowedRoot, fullPath) : fullPath;
+          ? (path.relative(currentSettings.allowedRoot, fullPath) || path.basename(fullPath))
+          : fullPath;
         if (name.toLocaleLowerCase().includes(needle)) {
           state.results.push(`${displayPath} [filename match]`);
           return;
         }
-        if (SEARCH_SKIP_EXTENSIONS.has(path.extname(name).toLowerCase())) return;
+        if (SEARCH_SKIP_EXTENSIONS.has(path.extname(name).toLowerCase())) {
+          state.filesSkippedByType += 1;
+          return;
+        }
         try {
           const fileInfo = await stat(fullPath);
-          if (fileInfo.size > MAX_SEARCH_FILE_BYTES) return;
-          const match = await findFirstTextMatch(fullPath, needle);
-          if (match) state.results.push(`${displayPath}:${match.lineNumber}: ${match.snippet}`);
+          if (fileInfo.size > MAX_SEARCH_FILE_BYTES) {
+            state.oversizedFilesSkipped += 1;
+            return;
+          }
+          const matches = await findTextMatches(fullPath, needle);
+          for (const match of matches) {
+            state.results.push(`${displayPath}:${match.lineNumber}: ${match.snippet}`);
+            if (state.results.length >= limit) break;
+          }
         } catch {
-          // Unreadable or changing files are skipped; the search continues.
+          state.unreadableFilesSkipped += 1;
         }
-      });
+      };
+      if (info.isDirectory()) {
+        await walkFiles(start, state, inspectFile);
+      } else {
+        state.filesVisited = 1;
+        await inspectFile(start, path.basename(start));
+      }
       const includedResults = [];
       let outputChars = 0;
       let omittedResults = 0;
@@ -285,9 +325,14 @@ export async function registerWorkspaceTools(server, options = {}) {
       }
       const output = includedResults.length ? includedResults.join('\n') : (state.results.length ? 'Matches were found, but the first result exceeds the output limit.' : 'No matches found.');
       const notes = [`Searched ${state.filesVisited} files.`];
+      if (state.resultLimitReached) notes.push(`Stopped after reaching the requested ${limit}-result limit; additional matches may exist.`);
+      if (state.fileLimitReached) notes.push(`Stopped after inspecting ${MAX_SEARCH_FILES.toLocaleString()} files; additional matches may exist.`);
       if (omittedResults) notes.push(`Omitted ${omittedResults} additional matches to keep the response within the output limit.`);
       if (state.directoriesSkipped) notes.push(`Skipped ${state.directoriesSkipped} unreadable directories.`);
-      if (state.filesVisited >= MAX_SEARCH_FILES) notes.push(`Search stopped after ${MAX_SEARCH_FILES.toLocaleString()} files.`);
+      if (state.filesSkippedByType) notes.push(`Skipped ${state.filesSkippedByType} binary or unsupported file types.`);
+      if (state.oversizedFilesSkipped) notes.push(`Skipped ${state.oversizedFilesSkipped} files larger than 1 MB for content searching; matching filenames are still reported.`);
+      if (state.unreadableFilesSkipped) notes.push(`Could not read ${state.unreadableFilesSkipped} files.`);
+      if (info.isFile()) notes.push('Search was limited to the explicitly selected file.');
       return textResult(`${output}\n\n${notes.join(' ')}`);
     } catch (error) { return errorResult(error); }
   });
@@ -373,16 +418,18 @@ export async function registerWorkspaceTools(server, options = {}) {
   });
 
   applyPermissionMode(settings);
+  let settingsWatcher;
   try {
-    const watcher = watch(path.dirname(settingsPath), (eventType, filename) => {
+    settingsWatcher = watch(path.dirname(settingsPath), (eventType, filename) => {
       if (!filename || filename.toString() === path.basename(settingsPath)) {
         void refreshSettings().catch((error) => console.error(`Workspace settings reload failed: ${error.message}`));
       }
     });
-    watcher.on('error', (error) => console.error(`Workspace settings watcher error: ${error.message}`));
+    settingsWatcher.on('error', (error) => console.error(`Workspace settings watcher error: ${error.message}`));
+    settingsWatcher.unref?.();
   } catch (error) {
     console.error(`Workspace settings watcher could not start: ${error.message}`);
   }
-  return { settingsPath, getSettings: () => settings, refreshSettings };
+  return { settingsPath, getSettings: () => settings, refreshSettings, close: () => settingsWatcher?.close() };
 }
 
