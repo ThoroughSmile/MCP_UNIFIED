@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, readFile, readdir, rename, rm, symlink, writeFile } from 'node:fs/promises';
+import { chmod, mkdtemp, mkdir, readFile, readdir, rename, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -28,6 +28,25 @@ test('migrates legacy profile files and preserves the active slot', async () => 
 });
 
 
+test('memory storage directories and files use private POSIX permissions', async (t) => {
+  if (process.platform === 'win32') {
+    t.skip('Windows uses inherited account ACLs.');
+    return;
+  }
+  await chmod(dataDir, 0o755);
+  store.initializeMemoryHome();
+  const directoryModes = await Promise.all([
+    stat(dataDir),
+    stat(store.MEMORY_HOME),
+    stat(store.MEMORY_FILES_DIR),
+  ]);
+  for (const info of directoryModes) assert.equal(info.mode & 0o077, 0);
+  const fileModes = await Promise.all([
+    stat(store.SETTINGS_PATH),
+    stat(store.resolveMemoryFile('Save File 1.sqlite')),
+  ]);
+  for (const info of fileModes) assert.equal(info.mode & 0o077, 0);
+});
 test('memory settings write does not follow a predictable temp-file symlink', async (t) => {
   const outsideDirectory = await mkdtemp(path.join(os.tmpdir(), 'unified-memory-temp-outside-'));
   const outsideFile = path.join(outsideDirectory, 'outside-settings.txt');
