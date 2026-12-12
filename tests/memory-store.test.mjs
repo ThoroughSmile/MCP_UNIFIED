@@ -65,6 +65,31 @@ test('memory settings file rejects symbolic links', async (t) => {
   }
 });
 
+test('memory initialization rejects a symlinked UNIFIED_MCP_DATA_DIR', async (t) => {
+  const backupDirectory = dataDir + '.original-test-data';
+  const outsideDirectory = await mkdtemp(path.join(os.tmpdir(), 'unified-memory-data-outside-'));
+  await rename(dataDir, backupDirectory);
+  try {
+    try {
+      await symlink(outsideDirectory, dataDir, process.platform === 'win32' ? 'junction' : 'dir');
+    } catch (error) {
+      if (['EPERM', 'EACCES', 'ENOTSUP', 'EINVAL'].includes(error.code)) {
+        t.skip('This environment does not permit creating directory symlinks or junctions.');
+        return;
+      }
+      throw error;
+    }
+    assert.throws(
+      () => store.initializeMemoryHome(),
+      /memory data directory must be a real directory, not a symbolic link/,
+    );
+    assert.deepEqual(await readdir(outsideDirectory), []);
+  } finally {
+    await rm(dataDir, { recursive: true, force: true });
+    await rename(backupDirectory, dataDir);
+    await rm(outsideDirectory, { recursive: true, force: true });
+  }
+});
 test('memory initialization rejects a symlinked MEMORY_HOME directory', async (t) => {
   const memoryHome = store.MEMORY_HOME;
   const backupDirectory = memoryHome + '.original-test-home';
