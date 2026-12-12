@@ -65,6 +65,19 @@ test('memory settings file rejects symbolic links', async (t) => {
   }
 });
 
+test('memory settings reject oversized configuration', async () => {
+  const original = await readFile(store.SETTINGS_PATH);
+  try {
+    await writeFile(store.SETTINGS_PATH, ' '.repeat(64 * 1024 + 1));
+    assert.throws(() => store.readSettings(), /memory settings file exceeds the 64 KB size limit/);
+    assert.throws(
+      () => store.writeSettings({ activeMemoryFile: 'Save File 1.sqlite' }),
+      /memory settings file exceeds the 64 KB size limit/,
+    );
+  } finally {
+    await writeFile(store.SETTINGS_PATH, original);
+  }
+});
 test('memory initialization rejects a symlinked UNIFIED_MCP_DATA_DIR', async (t) => {
   const backupDirectory = dataDir + '.original-test-data';
   const outsideDirectory = await mkdtemp(path.join(os.tmpdir(), 'unified-memory-data-outside-'));
