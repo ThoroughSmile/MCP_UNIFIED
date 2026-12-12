@@ -103,7 +103,7 @@ These permission settings apply only to Workspace file access: Safe Mode disable
 - If FTS5 is unavailable in a particular SQLite build, recall falls back to compatibility search.
 - Memory output is capped between complete entries rather than cutting a saved entry in half.
 
-The Memory Dashboard validates the exact loopback Host and port and checks browser Origin ports on write requests. Mutating dashboard requests also require a per-process session token. The Unified MCP data directory, memory home, `memory-settings.json`, MemoryFiles directory, individual memory profile databases, and SQLite WAL/SHM/journal sidecars reject symbolic links or non-regular paths, so profile and settings access cannot transparently be redirected through those locations.
+The Memory Dashboard validates the exact loopback Host and port and checks browser Origin ports on write requests. Mutating dashboard requests also require a per-process session token. The Unified MCP data directory, memory home, `memory-settings.json`, MemoryFiles directory, individual memory profile databases, and SQLite WAL/SHM/journal sidecars reject symbolic links or non-regular paths, so profile and settings access cannot transparently be redirected through those locations. `memory-settings.json` is also limited to 64 KB.
 
 ## Runtime data and GitHub
 
