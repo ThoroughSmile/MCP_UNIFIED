@@ -191,6 +191,53 @@ test('workspace settings file rejects symlinks at startup and during reload', as
   }
 });
 
+test('workspace settings directory rejects symlinks at startup and during reload', async (t) => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'unified-settings-dir-root-'));
+  const outside = await mkdtemp(path.join(os.tmpdir(), 'unified-settings-dir-outside-'));
+  const linkedDataDir = path.join(root, 'linked-data');
+  const externalSettingsPath = path.join(outside, 'workspace-settings.json');
+  const externalSettings = {
+    schemaVersion: 2,
+    accessMode: 'unrestricted',
+    allowedRoot: null,
+    workspaceRoot: outside,
+    permissionMode: 'operator',
+    maxReadLines: 500,
+    maxReadChars: 32000,
+  };
+  await writeFile(externalSettingsPath, JSON.stringify(externalSettings));
+  const server = { registerTool() { return { enable() {}, disable() {} }; } };
+  try {
+    try {
+      await symlink(outside, linkedDataDir, 'junction');
+    } catch (error) {
+      if (['EPERM', 'EACCES', 'ENOTSUP', 'EINVAL'].includes(error.code)) {
+        t.skip('This environment does not permit creating directory symlinks.');
+        return;
+      }
+      throw error;
+    }
+    await assert.rejects(
+      registerWorkspaceTools(server, { dataDir: linkedDataDir, defaultWorkspaceRoot: root }),
+      /Workspace settings directory must be a real directory, not a symbolic link/,
+    );
+    assert.deepEqual(JSON.parse(await readFile(externalSettingsPath, 'utf8')), externalSettings);
+
+    const harness = await createHarness(root);
+    try {
+      await rm(harness.dataDir, { recursive: true, force: true });
+      await symlink(outside, harness.dataDir, 'junction');
+      const result = await harness.tools.get('read').handler({ path: '.' });
+      assert.match(textOf(result), /Workspace settings directory must be a real directory, not a symbolic link/);
+      assert.deepEqual(JSON.parse(await readFile(externalSettingsPath, 'utf8')), externalSettings);
+    } finally {
+      await harness.close();
+    }
+  } finally {
+    await rm(root, { recursive: true, force: true });
+    await rm(outside, { recursive: true, force: true });
+  }
+});
 test('workspace settings file rejects oversized configuration', async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'unified-settings-large-root-'));
   const dataDir = await mkdtemp(path.join(os.tmpdir(), 'unified-settings-large-data-'));
