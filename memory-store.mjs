@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import {
-  existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync,
+  chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync,
   statSync, writeFileSync,
 } from 'node:fs';
 import path from 'node:path';
@@ -80,6 +80,19 @@ function assertMemoryHomeDirectory() {
   return path.resolve(MEMORY_HOME);
 }
 
+function restrictDirectoryPermissions(directory) {
+  if (process.platform !== 'win32') chmodSync(directory, 0o700);
+}
+
+function restrictMemoryFilePermissions(filePath) {
+  if (process.platform === 'win32') return;
+  const info = lstatSync(filePath);
+  if (info.isSymbolicLink() || !info.isFile()) {
+    throw new Error('Memory data files must remain regular files, not symbolic links.');
+  }
+  chmodSync(filePath, 0o600);
+}
+
 function ensureDirectoryExistsWithoutFollowingLink(directory) {
   try {
     lstatSync(directory);
@@ -92,8 +105,10 @@ function ensureDirectoryExistsWithoutFollowingLink(directory) {
 function ensureMemoryDirectories() {
   ensureDirectoryExistsWithoutFollowingLink(DATA_DIR);
   assertMemoryDataDirectory();
+  restrictDirectoryPermissions(DATA_DIR);
   ensureDirectoryExistsWithoutFollowingLink(MEMORY_HOME);
   assertMemoryHomeDirectory();
+  restrictDirectoryPermissions(MEMORY_HOME);
 }
 
 function assertMemoryFilesDirectory() {
@@ -137,6 +152,7 @@ function assertMemorySettingsFile() {
     if (info.size > 64 * 1024) {
       throw new Error('The memory settings file exceeds the 64 KB size limit.');
     }
+    restrictMemoryFilePermissions(SETTINGS_PATH);
   } catch (error) {
     if (error.code !== 'ENOENT') throw error;
   }
@@ -167,13 +183,14 @@ export function writeSettings(settings) {
   assertMemorySettingsFile();
   const payload = `${JSON.stringify({ schemaVersion: 3, activeMemoryFile }, null, 2)}\n`;
   const temp = `${SETTINGS_PATH}.${process.pid}.${randomUUID()}.tmp`;
-  writeFileSync(temp, payload, { encoding: 'utf8', flag: 'wx' });
+  writeFileSync(temp, payload, { encoding: 'utf8', flag: 'wx', mode: 0o600 });
   try { renameSync(temp, SETTINGS_PATH); }
   catch {
     assertMemorySettingsFile();
     writeFileSync(SETTINGS_PATH, payload, 'utf8');
     rmSync(temp, { force: true });
   }
+  restrictMemoryFilePermissions(SETTINGS_PATH);
   return { schemaVersion: 3, activeMemoryFile };
 }
 
@@ -225,6 +242,7 @@ export function openMemoryDatabase(filePath) {
     }
   }
   const db = new DatabaseSync(resolvedPath);
+  restrictMemoryFilePermissions(resolvedPath);
   db.exec('PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON; PRAGMA synchronous=NORMAL; PRAGMA journal_mode=WAL; PRAGMA temp_store=MEMORY;');
   db.exec(`
     CREATE TABLE IF NOT EXISTS memories (
@@ -257,6 +275,7 @@ export function initializeMemoryHome() {
   ensureMemoryDirectories();
   ensureDirectoryExistsWithoutFollowingLink(MEMORY_FILES_DIR);
   assertMemoryFilesDirectory();
+  restrictDirectoryPermissions(MEMORY_FILES_DIR);
   migrateLegacyMemoryFiles();
   const created = [];
   for (const item of DEFAULT_MEMORY_FILES) {
