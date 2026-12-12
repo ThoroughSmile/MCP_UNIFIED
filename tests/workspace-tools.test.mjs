@@ -87,6 +87,11 @@ test('search reports oversized files and an exhausted result limit', async () =>
     const oversized = await harness.tools.get('search').handler({ query: 'needle-large', path: '.', limit: 20 });
     assert.match(textOf(oversized), /larger than 1 MB/);
     assert.match(textOf(oversized), /No matches found/);
+    const targetedLarge = await harness.tools.get('search').handler({
+      query: 'needle-large', path: path.join(root, 'large.txt'), limit: 20,
+    });
+    assert.match(textOf(targetedLarge), /needle-large/);
+    assert.match(textOf(targetedLarge), /explicitly selected file/);
   } finally {
     await harness.close();
     await rm(root, { recursive: true, force: true });
