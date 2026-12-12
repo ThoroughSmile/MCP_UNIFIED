@@ -79,7 +79,7 @@ On Windows, open `tools/Open-Workspace-Control.cmd` to configure:
 - **Maximum lines per read:** 100–2,000; default 500.
 - **Maximum characters per read:** 4,000–120,000; default 32,000. This value is stored in `data/workspace-settings.json`.
 
-The running MCP watches the settings file and reloads valid changes automatically. It rejects symlinked/non-regular settings files and files larger than 64 KB. Restricted mode and Safe Mode are the first-run defaults.
+The running MCP watches the settings file and reloads valid changes automatically. It rejects symlinked/non-regular settings directories and files, and files larger than 64 KB. Restricted mode and Safe Mode are the first-run defaults.
 
 These permission settings apply only to Workspace file access: Safe Mode disables the file-editing tool, while Operator Mode enables it. The separate Memory tools are unaffected; `remember` remains available and writes to the selected memory profile in either mode.
 
