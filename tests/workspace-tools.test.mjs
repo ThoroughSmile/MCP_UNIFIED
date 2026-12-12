@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { registerWorkspaceTools } from '../workspace.mjs';
@@ -71,6 +71,63 @@ test('unrestricted relative paths use workspaceRoot changes without restarting t
     await harness.close();
     await rm(rootA, { recursive: true, force: true });
     await rm(rootB, { recursive: true, force: true });
+  }
+});
+
+
+test('restricted workspace blocks symlink paths that resolve outside the selected folder', async (t) => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'unified-symlink-root-'));
+  const outside = await mkdtemp(path.join(os.tmpdir(), 'unified-symlink-outside-'));
+  const outsideFile = path.join(outside, 'secret.txt');
+  const link = path.join(root, 'external');
+  await writeFile(outsideFile, 'outside-only-marker\\n');
+
+  try {
+    await symlink(outside, link, process.platform === 'win32' ? 'junction' : 'dir');
+  } catch (error) {
+    await rm(root, { recursive: true, force: true });
+    await rm(outside, { recursive: true, force: true });
+    if (['EPERM', 'EACCES', 'ENOTSUP', 'EINVAL'].includes(error.code)) {
+      t.skip('This environment does not permit creating directory symlinks or junctions.');
+      return;
+    }
+    throw error;
+  }
+
+  const harness = await createHarness(root);
+  try {
+    const linkedFile = path.join(link, 'secret.txt');
+    const readResult = await harness.tools.get('read').handler({ path: linkedFile });
+    assert.match(textOf(readResult), /Access denied/);
+
+    const searchResult = await harness.tools.get('search').handler({
+      query: 'outside-only-marker',
+      path: root,
+      limit: 20,
+    });
+    assert.doesNotMatch(textOf(searchResult), /outside-only-marker/);
+
+    const settingsPath = path.join(harness.dataDir, 'workspace-settings.json');
+    await writeFile(settingsPath, JSON.stringify({
+      schemaVersion: 2,
+      accessMode: 'restricted',
+      allowedRoot: root,
+      workspaceRoot: root,
+      permissionMode: 'operator',
+      maxReadLines: 500,
+      maxReadChars: 32000,
+    }));
+    const editResult = await harness.tools.get('edit').handler({
+      path: linkedFile,
+      operation: 'overwrite',
+      content: 'changed outside the workspace',
+    });
+    assert.match(textOf(editResult), /Access denied/);
+    assert.equal(await readFile(outsideFile, 'utf8'), 'outside-only-marker\\n');
+  } finally {
+    await harness.close();
+    await rm(root, { recursive: true, force: true });
+    await rm(outside, { recursive: true, force: true });
   }
 });
 
