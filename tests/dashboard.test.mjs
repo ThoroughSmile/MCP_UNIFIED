@@ -55,7 +55,7 @@ test('memory dashboard serves its UI and supports protected profile/memory opera
 
     const state = await (await fetch(`${base}/api/state`)).json();
     assert.equal(state.files.length, 3);
-    assert.equal(state.activeMemoryFile, 'Personal.sqlite');
+    assert.equal(state.activeMemoryFile, 'Save File 1.sqlite');
 
     const headers = {
       'Content-Type': 'application/json',
