@@ -2,7 +2,7 @@ const LOCAL_DASHBOARD_HOSTS = new Set(['127.0.0.1', 'localhost']);
 
 export function isLocalDashboardHost(hostHeader, port) {
   try {
-    const parsed = new URL(\`http://\${String(hostHeader ?? '')}\`);
+    const parsed = new URL('http://' + String(hostHeader ?? ''));
     return (
       LOCAL_DASHBOARD_HOSTS.has(parsed.hostname.toLowerCase())
       && parsed.port === String(port)
