@@ -28,6 +28,33 @@ test('migrates legacy profile files and preserves the active slot', async () => 
 });
 
 
+test('memory settings write does not follow a predictable temp-file symlink', async (t) => {
+  const outsideDirectory = await mkdtemp(path.join(os.tmpdir(), 'unified-memory-temp-outside-'));
+  const outsideFile = path.join(outsideDirectory, 'outside-settings.txt');
+  const predictableTemp = `${store.SETTINGS_PATH}.${process.pid}.tmp`;
+  const originalSettings = await readFile(store.SETTINGS_PATH, 'utf8');
+  await writeFile(outsideFile, 'outside settings remain untouched');
+  try {
+    await symlink(outsideFile, predictableTemp, 'file');
+  } catch (error) {
+    await rm(outsideDirectory, { recursive: true, force: true });
+    if (['EPERM', 'EACCES', 'ENOTSUP', 'EINVAL'].includes(error.code)) {
+      t.skip('This environment does not permit creating file symlinks.');
+      return;
+    }
+    throw error;
+  }
+  try {
+    store.writeSettings({ activeMemoryFile: 'Save File 3.sqlite' });
+    assert.equal(await readFile(outsideFile, 'utf8'), 'outside settings remain untouched');
+    assert.equal(store.readSettings().activeMemoryFile, 'Save File 3.sqlite');
+  } finally {
+    await rm(predictableTemp, { force: true });
+    await writeFile(store.SETTINGS_PATH, originalSettings, 'utf8');
+    await rm(outsideDirectory, { recursive: true, force: true });
+  }
+});
+
 test('memory settings file rejects symbolic links', async (t) => {
   const settingsPath = store.SETTINGS_PATH;
   const backupPath = settingsPath + '.original-test-settings';
