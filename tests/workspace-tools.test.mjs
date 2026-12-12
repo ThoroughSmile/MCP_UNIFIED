@@ -131,6 +131,48 @@ test('restricted workspace blocks symlink paths that resolve outside the selecte
   }
 });
 
+
+test('Safe Mode rejects direct edit calls and Operator Mode permits controlled edits', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'unified-permission-mode-'));
+  const harness = await createHarness(root);
+  try {
+    const settingsPath = path.join(harness.dataDir, 'workspace-settings.json');
+    const payload = {
+      schemaVersion: 2,
+      accessMode: 'restricted',
+      allowedRoot: root,
+      workspaceRoot: root,
+      permissionMode: 'safe',
+      maxReadLines: 500,
+      maxReadChars: 32000,
+    };
+    await writeFile(settingsPath, JSON.stringify(payload));
+
+    const denied = await harness.tools.get('edit').handler({
+      path: 'safe-mode-blocked.txt',
+      operation: 'create',
+      content: 'This must not be written.',
+    });
+    assert.match(textOf(denied), /Safe Mode/);
+    await assert.rejects(readFile(path.join(root, 'safe-mode-blocked.txt')), { code: 'ENOENT' });
+
+    await writeFile(settingsPath, JSON.stringify({ ...payload, permissionMode: 'operator' }));
+    const created = await harness.tools.get('edit').handler({
+      path: 'operator-mode-created.txt',
+      operation: 'create',
+      content: 'Operator mode is active.',
+    });
+    assert.match(textOf(created), /Created/);
+    assert.equal(
+      await readFile(path.join(root, 'operator-mode-created.txt'), 'utf8'),
+      'Operator mode is active.',
+    );
+  } finally {
+    await harness.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test('search reports oversized files and an exhausted result limit', async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'unified-search-limits-'));
   await writeFile(path.join(root, 'a.txt'), 'needle-one\n');
