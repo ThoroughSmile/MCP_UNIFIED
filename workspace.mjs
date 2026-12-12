@@ -74,8 +74,13 @@ async function assertRegularSettingsFile(settingsPath) {
     if (info.isSymbolicLink() || !info.isFile()) {
       throw new Error('Workspace settings path must be a regular file, not a symbolic link.');
     }
+    if (info.size > 64 * 1024) {
+      throw new Error('Workspace settings file exceeds the 64 KB size limit.');
+    }
+    return info;
   } catch (error) {
     if (error.code !== 'ENOENT') throw error;
+    return null;
   }
 }
 
