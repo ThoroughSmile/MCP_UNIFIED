@@ -149,8 +149,13 @@ async function findTextMatches(filePath, needle, maxMatches = 3) {
   try {
     for await (const line of lines) {
       lineNumber += 1;
-      if (line.toLocaleLowerCase().includes(needle)) {
-        matches.push({ lineNumber, snippet: line.trim().slice(0, 240) });
+      const lowerLine = line.toLocaleLowerCase();
+      const matchIndex = lowerLine.indexOf(needle);
+      if (matchIndex !== -1) {
+        const start = Math.max(0, matchIndex - 100);
+        const end = Math.min(line.length, start + 240);
+        const snippet = `${start > 0 ? '…' : ''}${line.slice(start, end).trim()}${end < line.length ? '…' : ''}`;
+        matches.push({ lineNumber, snippet });
         if (matches.length >= maxMatches) {
           lines.close();
           input.destroy();
@@ -258,7 +263,7 @@ export async function registerWorkspaceTools(server, options = {}) {
   });
 
   server.registerTool('search', {
-    description: 'Search file names and text contents under a directory, or search one explicitly named file. Matching is case-insensitive literal substring matching. Returns up to three matching lines per file. Recursive search skips common generated/dependency folders and binary file types; files over 1 MB are skipped for content searches. In Restricted mode, relative paths start at the selected folder. In Unrestricted mode, relative paths start at the configured workspace folder; absolute paths can address other locations.',
+    description: 'Search file names and text contents under a directory, or search one explicitly named file. Matching is case-insensitive literal substring matching. Returns up to three matching lines per file, with the match shown in long-line snippets. Recursive directory searches skip common generated/dependency folders, binary file types, and files over 1 MB; a directly selected file is streamed regardless of size. In Restricted mode, relative paths start at the selected folder. In Unrestricted mode, relative paths start at the configured workspace folder; absolute paths can address other locations.',
     inputSchema: z.object({
       query: z.string().min(1).max(200),
       path: z.string().default('.'),
@@ -295,7 +300,7 @@ export async function registerWorkspaceTools(server, options = {}) {
         }
         try {
           const fileInfo = await stat(fullPath);
-          if (fileInfo.size > MAX_SEARCH_FILE_BYTES) {
+          if (fileInfo.size > MAX_SEARCH_FILE_BYTES && info.isDirectory()) {
             state.oversizedFilesSkipped += 1;
             return;
           }
@@ -331,7 +336,7 @@ export async function registerWorkspaceTools(server, options = {}) {
       if (omittedResults) notes.push(`Omitted ${omittedResults} additional matches to keep the response within the output limit.`);
       if (state.directoriesSkipped) notes.push(`Skipped ${state.directoriesSkipped} unreadable directories.`);
       if (state.filesSkippedByType) notes.push(`Skipped ${state.filesSkippedByType} binary or unsupported file types.`);
-      if (state.oversizedFilesSkipped) notes.push(`Skipped ${state.oversizedFilesSkipped} files larger than 1 MB for content searching; matching filenames are still reported.`);
+      if (state.oversizedFilesSkipped) notes.push(`Skipped ${state.oversizedFilesSkipped} files larger than 1 MB during recursive content searching; matching filenames are still reported. Explicitly selected files are streamed regardless of size.`);
       if (state.unreadableFilesSkipped) notes.push(`Could not read ${state.unreadableFilesSkipped} files.`);
       if (info.isFile()) notes.push('Search was limited to the explicitly selected file.');
       return textResult(`${output}\n\n${notes.join(' ')}`);
