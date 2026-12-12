@@ -314,6 +314,7 @@ export async function registerWorkspaceTools(server, options = {}) {
         state.filesVisited = 1;
         await inspectFile(start, path.basename(start));
       }
+      if (state.results.length >= limit) state.resultLimitReached = true;
       const includedResults = [];
       let outputChars = 0;
       let omittedResults = 0;
