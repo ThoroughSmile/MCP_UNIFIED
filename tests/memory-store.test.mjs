@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -25,6 +25,36 @@ test('migrates legacy profile files and preserves the active slot', async () => 
     'Save File 1.sqlite', 'Save File 2.sqlite', 'Save File 3.sqlite',
   ]);
   store.setActiveMemoryFile('Save File 1.sqlite');
+});
+
+
+test('memory profile resolver rejects symlinks inside the profile folder', async (t) => {
+  const outsideDir = await mkdtemp(path.join(os.tmpdir(), 'unified-memory-outside-'));
+  const outsideFile = path.join(outsideDir, 'outside.sqlite');
+  const linkPath = path.join(store.MEMORY_FILES_DIR, 'linked-profile.sqlite');
+  await writeFile(outsideFile, 'not a memory database');
+
+  try {
+    await symlink(outsideFile, linkPath, 'file');
+  } catch (error) {
+    await rm(outsideDir, { recursive: true, force: true });
+    if (['EPERM', 'EACCES', 'ENOTSUP', 'EINVAL'].includes(error.code)) {
+      t.skip('This environment does not permit creating file symlinks.');
+      return;
+    }
+    throw error;
+  }
+
+  try {
+    assert.throws(
+      () => store.resolveMemoryFile('linked-profile.sqlite'),
+      /cannot be symbolic links/,
+    );
+    assert.equal(await readFile(outsideFile, 'utf8'), 'not a memory database');
+  } finally {
+    await rm(linkPath, { force: true });
+    await rm(outsideDir, { recursive: true, force: true });
+  }
 });
 
 test('remember updates an existing identity instead of duplicating it', () => {
