@@ -1,6 +1,6 @@
 import { DatabaseSync } from 'node:sqlite';
 import {
-  existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync,
+  existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync,
   statSync, writeFileSync,
 } from 'node:fs';
 import path from 'node:path';
@@ -69,6 +69,17 @@ export function resolveMemoryFile(fileName) {
   const relative = path.relative(root, resolved);
   if (relative.startsWith('..') || path.isAbsolute(relative)) {
     throw new Error('The selected memory file is outside the MemoryFiles folder.');
+  }
+  try {
+    const info = lstatSync(resolved);
+    if (info.isSymbolicLink()) {
+      throw new Error('Memory profile files cannot be symbolic links.');
+    }
+    if (!info.isFile()) {
+      throw new Error('The selected memory profile is not a regular file.');
+    }
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
   }
   return resolved;
 }
