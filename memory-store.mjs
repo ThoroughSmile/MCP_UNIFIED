@@ -92,8 +92,20 @@ export function resolveMemoryFile(fileName) {
   return resolved;
 }
 
+function assertMemorySettingsFile() {
+  try {
+    const info = lstatSync(SETTINGS_PATH);
+    if (info.isSymbolicLink() || !info.isFile()) {
+      throw new Error('The memory settings file must be a regular file, not a symbolic link.');
+    }
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+  }
+}
+
 export function readSettings() {
   mkdirSync(MEMORY_HOME, { recursive: true });
+  assertMemorySettingsFile();
   if (!existsSync(SETTINGS_PATH)) {
     const initial = { schemaVersion: 3, activeMemoryFile: DEFAULT_MEMORY_FILES[0].fileName };
     writeSettings(initial);
@@ -113,6 +125,7 @@ export function readSettings() {
 export function writeSettings(settings) {
   const activeMemoryFile = validateMemoryFileName(settings.activeMemoryFile);
   mkdirSync(MEMORY_HOME, { recursive: true });
+  assertMemorySettingsFile();
   const payload = `${JSON.stringify({ schemaVersion: 3, activeMemoryFile }, null, 2)}\n`;
   const temp = `${SETTINGS_PATH}.${process.pid}.tmp`;
   writeFileSync(temp, payload, 'utf8');
