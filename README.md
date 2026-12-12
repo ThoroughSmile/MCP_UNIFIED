@@ -81,6 +81,8 @@ On Windows, open `tools/Open-Workspace-Control.cmd` to configure:
 
 The running MCP watches the settings file and reloads valid changes automatically. Restricted mode and Safe Mode are the first-run defaults.
 
+These permission settings apply only to Workspace file access: Safe Mode disables the file-editing tool, while Operator Mode enables it. The separate Memory tools are unaffected; `remember` remains available and writes to the selected memory profile in either mode.
+
 ## Efficiency and reliability
 
 ### Workspace
