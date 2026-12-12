@@ -191,6 +191,22 @@ test('workspace settings file rejects symlinks at startup and during reload', as
   }
 });
 
+test('workspace settings file rejects oversized configuration', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'unified-settings-large-root-'));
+  const dataDir = await mkdtemp(path.join(os.tmpdir(), 'unified-settings-large-data-'));
+  const settingsPath = path.join(dataDir, 'workspace-settings.json');
+  await writeFile(settingsPath, ' '.repeat(64 * 1024 + 1));
+  const server = { registerTool() { return { enable() {}, disable() {} }; } };
+  try {
+    await assert.rejects(
+      registerWorkspaceTools(server, { dataDir, defaultWorkspaceRoot: root }),
+      /Workspace settings file exceeds the 64 KB size limit/,
+    );
+  } finally {
+    await rm(root, { recursive: true, force: true });
+    await rm(dataDir, { recursive: true, force: true });
+  }
+});
 test('Safe Mode rejects direct edit calls and Operator Mode permits controlled edits', async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'unified-permission-mode-'));
   const harness = await createHarness(root);
