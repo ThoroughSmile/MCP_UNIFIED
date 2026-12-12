@@ -24,11 +24,13 @@ Node 22.16 is required for the built-in `node:sqlite` module. The supported Node
 
 1. Extract the repository to a permanent local folder.
 2. Open a terminal in that folder.
-3. Install the locked dependencies:
+3. Install the declared dependencies:
 
    ```sh
-   npm ci
+   npm install
    ```
+
+   This repository currently does not include a committed `package-lock.json`, so `npm ci` is not available for a clean install. `npm install` resolves the versions allowed by `package.json`.
 
 4. The first start creates the local `data/` directory and its settings files. The first run creates three empty memory profiles: **Save File 1**, **Save File 2**, and **Save File 3**. **Save File 1** is selected by default.
 5. In MCP Manager, open the Unified MCP server and select the folder the model should be allowed to access. Restricted and Safe modes are the defaults. The standalone Windows workspace helper remains available as a fallback.
