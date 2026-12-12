@@ -1,0 +1,94 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { registerWorkspaceTools } from '../workspace.mjs';
+
+async function createHarness(defaultWorkspaceRoot) {
+  const dataDir = await mkdtemp(path.join(os.tmpdir(), 'unified-workspace-tools-'));
+  const tools = new Map();
+  const server = {
+    registerTool(name, _definition, handler) {
+      const tool = { enable() {}, disable() {} };
+      tools.set(name, { handler, tool });
+      return tool;
+    },
+  };
+  const registered = await registerWorkspaceTools(server, { dataDir, defaultWorkspaceRoot });
+  return {
+    dataDir,
+    tools,
+    registered,
+    async close() {
+      registered.close();
+      await rm(dataDir, { recursive: true, force: true });
+    },
+  };
+}
+
+function textOf(result) {
+  return result.content?.map((item) => item.text || '').join('\n') || '';
+}
+
+test('search can target a .py.txt file directly and returns multiple matching lines', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'unified-search-file-'));
+  const file = path.join(root, 'bot.py.txt');
+  await writeFile(file, 'def first_match():\n    return "needle-value"\n\ndef second_match():\n    return "needle-value"\n');
+  const harness = await createHarness(root);
+  try {
+    const result = await harness.tools.get('search').handler({ query: 'needle-value', path: file, limit: 20 });
+    const text = textOf(result);
+    assert.match(text, /bot\.py\.txt:2:/);
+    assert.match(text, /bot\.py\.txt:5:/);
+    assert.match(text, /Searched 1 files\./);
+    assert.match(text, /explicitly selected file/);
+  } finally {
+    await harness.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('unrestricted relative paths use workspaceRoot changes without restarting the tool server', async () => {
+  const rootA = await mkdtemp(path.join(os.tmpdir(), 'unified-root-a-'));
+  const rootB = await mkdtemp(path.join(os.tmpdir(), 'unified-root-b-'));
+  await writeFile(path.join(rootB, 'target.txt'), 'root-b-marker\n');
+  const harness = await createHarness(rootA);
+  try {
+    const settingsPath = path.join(harness.dataDir, 'workspace-settings.json');
+    await writeFile(settingsPath, JSON.stringify({
+      schemaVersion: 2,
+      accessMode: 'unrestricted',
+      allowedRoot: null,
+      workspaceRoot: rootB,
+      permissionMode: 'safe',
+      maxReadLines: 500,
+      maxReadChars: 32000,
+    }));
+    const result = await harness.tools.get('search').handler({ query: 'root-b-marker', path: '.', limit: 10 });
+    assert.match(textOf(result), /target\.txt:1: root-b-marker/);
+  } finally {
+    await harness.close();
+    await rm(rootA, { recursive: true, force: true });
+    await rm(rootB, { recursive: true, force: true });
+  }
+});
+
+test('search reports oversized files and an exhausted result limit', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'unified-search-limits-'));
+  await writeFile(path.join(root, 'a.txt'), 'needle-one\n');
+  await writeFile(path.join(root, 'b.txt'), 'needle-two\n');
+  await writeFile(path.join(root, 'c.txt'), 'needle-three\n');
+  await writeFile(path.join(root, 'large.txt'), 'x'.repeat(1_000_001) + 'needle-large');
+  const harness = await createHarness(root);
+  try {
+    const limited = await harness.tools.get('search').handler({ query: 'needle-', path: '.', limit: 2 });
+    assert.match(textOf(limited), /requested 2-result limit/);
+    const oversized = await harness.tools.get('search').handler({ query: 'needle-large', path: '.', limit: 20 });
+    assert.match(textOf(oversized), /larger than 1 MB/);
+    assert.match(textOf(oversized), /No matches found/);
+  } finally {
+    await harness.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
