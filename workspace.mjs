@@ -1,6 +1,6 @@
 import { createReadStream, watch } from 'node:fs';
 import {
-  mkdir, readFile, readdir, realpath, rename, rm, stat, writeFile,
+  lstat, mkdir, readFile, readdir, realpath, rename, rm, stat, writeFile,
 } from 'node:fs/promises';
 import { createInterface } from 'node:readline';
 import * as z from 'zod/v4';
@@ -68,7 +68,19 @@ async function resolveNewPath(input, currentSettings, defaultWorkspaceRoot) {
   return destination;
 }
 
+async function assertRegularSettingsFile(settingsPath) {
+  try {
+    const info = await lstat(settingsPath);
+    if (info.isSymbolicLink() || !info.isFile()) {
+      throw new Error('Workspace settings path must be a regular file, not a symbolic link.');
+    }
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+  }
+}
+
 async function readSettingsFile(settingsPath, fallbackRoot) {
+  await assertRegularSettingsFile(settingsPath);
   const raw = JSON.parse(await readFile(settingsPath, 'utf8'));
   const next = normalizeWorkspaceSettings(raw, fallbackRoot);
   if (next.accessMode === 'restricted') {
@@ -82,6 +94,7 @@ async function readSettingsFile(settingsPath, fallbackRoot) {
 
 async function ensureSettingsFile(settingsPath, fallbackRoot) {
   await mkdir(path.dirname(settingsPath), { recursive: true });
+  await assertRegularSettingsFile(settingsPath);
   try {
     await stat(settingsPath);
   } catch (error) {
