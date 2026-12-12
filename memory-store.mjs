@@ -62,9 +62,17 @@ export function sanitizeFileLabel(label) {
   return `${clean}.sqlite`;
 }
 
+function assertMemoryFilesDirectory() {
+  const info = lstatSync(MEMORY_FILES_DIR);
+  if (info.isSymbolicLink() || !info.isDirectory()) {
+    throw new Error('The MemoryFiles location must be a real directory, not a symbolic link.');
+  }
+  return path.resolve(MEMORY_FILES_DIR);
+}
+
 export function resolveMemoryFile(fileName) {
   const safeName = validateMemoryFileName(fileName);
-  const root = path.resolve(MEMORY_FILES_DIR);
+  const root = assertMemoryFilesDirectory();
   const resolved = path.resolve(root, safeName);
   const relative = path.relative(root, resolved);
   if (relative.startsWith('..') || path.isAbsolute(relative)) {
@@ -175,7 +183,12 @@ export function openMemoryDatabase(filePath) {
 
 export function initializeMemoryHome() {
   mkdirSync(MEMORY_HOME, { recursive: true });
-  mkdirSync(MEMORY_FILES_DIR, { recursive: true });
+  try {
+    mkdirSync(MEMORY_FILES_DIR);
+  } catch (error) {
+    if (error.code !== 'EEXIST') throw error;
+  }
+  assertMemoryFilesDirectory();
   migrateLegacyMemoryFiles();
   const created = [];
   for (const item of DEFAULT_MEMORY_FILES) {
